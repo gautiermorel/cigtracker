@@ -113,13 +113,13 @@
 
       <div class="flex items-center mt-4">
         <input
-          id="enableRecommendation"
+          id="enablePreviousDayComparison"
           type="checkbox"
-          v-model="enableRecommendation"
+          v-model="enablePreviousDayComparison"
           class="mr-2"
         />
-        <label for="enableRecommendation" class="text-sm text-neutral-700">
-          {{ $t("enableRecommendation") }}
+        <label for="enablePreviousDayComparison" class="text-sm text-neutral-700">
+          {{ $t("enablePreviousDayComparison") }}
         </label>
       </div>
 
@@ -170,8 +170,8 @@ const colorLongIntervalThreashold = ref(
   localStorage.getItem("colorLongIntervalThreashold") || "#3b82f6"
 );
 
-const enableRecommendation = ref(
-  localStorage.getItem("enableRecommendation") !== "false"
+const enablePreviousDayComparison = ref(
+  localStorage.getItem("enablePreviousDayComparison") !== "false"
 );
 
 const saved = ref(false);
@@ -200,7 +200,7 @@ const save = () => {
     "colorLongIntervalThreashold",
     colorLongIntervalThreashold.value
   );
-  localStorage.setItem("enableRecommendation", enableRecommendation.value);
+  localStorage.setItem("enablePreviousDayComparison", enablePreviousDayComparison.value);
   saved.value = true;
   setTimeout(() => (saved.value = false), 2000);
 };

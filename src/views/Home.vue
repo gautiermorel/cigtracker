@@ -16,19 +16,15 @@
       </p>
 
       <p
-        class="text-sm text-neutral-500"
-        v-if="
-          enableRecommendation &&
-          nextCigEstimate !== null &&
-          nextCigEstimate !== 0
-        "
+        v-if="enablePreviousDayComparison && previousDayComparison"
+        class="text-sm text-neutral-500 mb-1"
       >
-        <i>
-          {{ $t("suggestedWaitTime") }} :
-          <span v-if="nextCigEstimate !== null">{{ nextCigEstimate }} min</span>
-          <span v-else>—</span>
-        </i>
+        {{ previousDayComparison.ordinal }} - {{ previousDayComparison.previousTime }}
+        <span :class="previousDayComparison.deltaClass">
+          ({{ previousDayComparison.deltaLabel }})
+        </span>
       </p>
+
       <div class="mb-6"></div>
 
       <button
@@ -53,15 +49,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from "vue";
+import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { Upload } from "lucide-vue-next";
 
 const themeColor = localStorage.getItem("themeColor") || "#ef4444";
-const enableRecommendation =
-  localStorage.getItem("enableRecommendation") !== "false";
-
+const enablePreviousDayComparison =
+  localStorage.getItem("enablePreviousDayComparison") !== "false";
 const STORAGE_KEY = "smokeEvents";
 const events = ref([]);
+const nowTimestamp = ref(Date.now());
 
 const updateEvents = () => {
   events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
@@ -72,7 +68,6 @@ const addCigarette = () => {
   events.value.push(now);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(events.value));
   updateTimeSinceLast();
-  estimateNextCigarette();
 };
 
 const getLocalDayBounds = () => {
@@ -99,6 +94,101 @@ const filteredEvents = computed(() => {
 });
 
 const count = computed(() => filteredEvents.value.length);
+
+const getPreviousDayBounds = () => {
+  const { start } = getLocalDayBounds();
+  const currentStart = new Date(start);
+  const previousStart = new Date(currentStart);
+  previousStart.setDate(previousStart.getDate() - 1);
+
+  return {
+    start: previousStart.getTime(),
+    end: currentStart.getTime(),
+  };
+};
+
+const previousDayEvents = computed(() => {
+  const { start, end } = getPreviousDayBounds();
+  return events.value
+    .filter((ts) => ts >= start && ts < end)
+    .sort((a, b) => a - b);
+});
+
+const formatCigaretteOrdinal = (index) => {
+  const language = localStorage.getItem("language") || "fr";
+
+  if (language === "fr") {
+    return index === 1 ? "1re" : `${index}e`;
+  }
+
+  const mod10 = index % 10;
+  const mod100 = index % 100;
+  let suffix = "th";
+  if (mod10 === 1 && mod100 !== 11) suffix = "st";
+  else if (mod10 === 2 && mod100 !== 12) suffix = "nd";
+  else if (mod10 === 3 && mod100 !== 13) suffix = "rd";
+
+  return `${index}${suffix}`;
+};
+
+const formatPreviousTime = (timestamp) => {
+  const date = new Date(timestamp);
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  const language = localStorage.getItem("language") || "fr";
+
+  return language === "fr" ? `${hh}h${mm}` : `${hh}:${mm}`;
+};
+
+const previousDayComparison = computed(() => {
+  const currentCount = count.value;
+
+  // We compare the current count with the NEXT cigarette from yesterday.
+  // Example: after today's 10th cigarette, show yesterday's 11th cigarette.
+  const targetIndex = currentCount + 1;
+  if (currentCount === 0 || previousDayEvents.value.length < targetIndex) {
+    return null;
+  }
+
+  const previousEvent = previousDayEvents.value[targetIndex - 1];
+  const previousDate = new Date(previousEvent);
+  const { start } = getLocalDayBounds();
+  const currentSmokingDayStart = new Date(start);
+
+  // Project yesterday's clock time onto the current smoking day.
+  // Times before 04:00 belong to the next civil day of the smoking day.
+  const targetDate = new Date(
+    currentSmokingDayStart.getFullYear(),
+    currentSmokingDayStart.getMonth(),
+    currentSmokingDayStart.getDate(),
+    previousDate.getHours(),
+    previousDate.getMinutes(),
+    0,
+    0
+  );
+
+  if (previousDate.getHours() < 4) {
+    targetDate.setDate(targetDate.getDate() + 1);
+  }
+
+  // Signed difference is NOW - yesterday's projected target time.
+  // Negative = target is still ahead (good / green).
+  // Positive = target time has already passed (red).
+  const delta = Math.floor((nowTimestamp.value - targetDate.getTime()) / 60000);
+
+  return {
+    ordinal: formatCigaretteOrdinal(targetIndex),
+    previousTime: formatPreviousTime(previousEvent),
+    deltaLabel: `${delta >= 0 ? "+" : ""}${delta} min`,
+    deltaClass:
+      delta < 0
+        ? "font-medium text-red-600"
+        : delta > 0
+          ? "font-medium text-green-600"
+          : "font-medium text-neutral-500",
+  };
+});
+
 const timeSinceLast = ref(null);
 
 const updateTimeSinceLast = () => {
@@ -109,110 +199,6 @@ const updateTimeSinceLast = () => {
     const last = filtered[filtered.length - 1];
     timeSinceLast.value = Math.floor((Date.now() - last) / 60000);
   }
-};
-
-const nextCigEstimate = ref(null);
-
-const estimateNextCigarette = () => {
-  // Read goal from localStorage, default to 15/day
-  const goal = Number(localStorage.getItem("dailyGoal") || 15);
-  if (goal <= 0) {
-    nextCigEstimate.value = null;
-    return;
-  }
-
-  const now = new Date();
-
-  // Local-day window (04:00 → 04:00) and deadline at 00:30 next civil day
-  const { start } = getLocalDayBounds();
-  const dayStart = new Date(start);
-  const deadline = new Date(
-    dayStart.getFullYear(),
-    dayStart.getMonth(),
-    dayStart.getDate() + 1,
-    0, 30, 0, 0
-  );
-
-  if (now >= deadline) {
-    nextCigEstimate.value = null;
-    return;
-  }
-
-  const filtered = filteredEvents.value;
-  const alreadySmoked = filtered.length;
-
-  // If goal already reached
-  if (alreadySmoked >= goal) {
-    nextCigEstimate.value = null;
-    return;
-  }
-
-  // Helper to return minutes until a Date, floored and clamped at >= 0
-  const minutesUntil = (t) => Math.max(0, Math.floor((t.getTime() - now.getTime()) / 60000));
-
-  if (alreadySmoked === 0) {
-    // No cigarette yet today: build a uniform schedule from a virtual anchor to the deadline.
-    // We use 07:00 as the "virtual start" of the plan (modifiable if tu veux autre chose).
-    const planStart = new Date(
-      dayStart.getFullYear(),
-      dayStart.getMonth(),
-      dayStart.getDate(),
-      7, 0, 0, 0
-    );
-
-    // Before 07:00, suggest waiting until 07:00 for the first slot
-    if (now < planStart) {
-      nextCigEstimate.value = minutesUntil(planStart);
-      return;
-    }
-
-    // Uniform spacing across [planStart, deadline] for 'goal' cigarettes
-    const totalMin = Math.max(0, Math.floor((deadline.getTime() - planStart.getTime()) / 60000));
-    if (totalMin === 0) {
-      nextCigEstimate.value = null;
-      return;
-    }
-    const spacingMin = totalMin / goal;
-
-    // Compute the next planned slot after 'now'
-    const elapsedSincePlanStartMin = (now.getTime() - planStart.getTime()) / 60000;
-    const slotsPassed = Math.floor(elapsedSincePlanStartMin / spacingMin);
-    const nextSlotTime = new Date(planStart.getTime() + (slotsPassed + 1) * spacingMin * 60000);
-
-    // If next slot is beyond deadline, no more reco
-    if (nextSlotTime >= deadline) {
-      nextCigEstimate.value = null;
-      return;
-    }
-
-    nextCigEstimate.value = minutesUntil(nextSlotTime);
-    return;
-  }
-
-  // There is at least one cigarette today: anchor on the last one
-  const last = filtered[filtered.length - 1];
-  const lastDt = new Date(last);
-
-  // Remaining cigarettes to reach the goal
-  const remainingCigs = goal - alreadySmoked;
-
-  // Uniform spacing from LAST cigarette to the deadline, over remainingCigs
-  // spacing = (deadline - last) / remainingCigs
-  const remainingWindowMin = Math.max(0, Math.floor((deadline.getTime() - lastDt.getTime()) / 60000));
-  if (remainingWindowMin === 0) {
-    nextCigEstimate.value = null;
-    return;
-  }
-
-  const spacingMin = remainingWindowMin / remainingCigs;
-
-  // Elapsed since last cigarette
-  const elapsedSinceLastMin = (now.getTime() - lastDt.getTime()) / 60000;
-
-  // Recommended wait = spacing - elapsed
-  const suggested = Math.floor(spacingMin - elapsedSinceLastMin);
-
-  nextCigEstimate.value = Math.max(0, suggested);
 };
 
 const shareUrl = computed(() => {
@@ -242,13 +228,11 @@ const share = () => {
 onMounted(() => {
   updateEvents();
   updateTimeSinceLast();
-  estimateNextCigarette();
   const interval = setInterval(() => {
+    nowTimestamp.value = Date.now();
     updateTimeSinceLast();
-    estimateNextCigarette();
   }, 60000);
   onBeforeUnmount(() => clearInterval(interval));
 });
 
-watch(events, estimateNextCigarette);
 </script>

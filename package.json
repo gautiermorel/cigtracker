@@ -1,10 +1,10 @@
 {
   "name": "cigtracker",
-  "version": "1.0.73",
+  "version": "1.0.76",
   "type": "module",
   "description": "An app to track cigarette consumption",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "vite",
     "build": "vite build",
     "serve": "vite preview",
     "deploy": "node deploy.js"
