@@ -104,38 +104,109 @@ function formatDayLabel(dateLike, locale) {
   });
 }
 
-/** ---------- Chart plugin ---------- */
-const cigaretteIndexPlugin = {
-  id: "cigaretteIndexPlugin",
+/** ---------- Chart plugin: Timeline with intervals zones (only for overlaps) ---------- */
+const cigaretteTimelinePlugin = {
+  id: "cigaretteTimelinePlugin",
   afterDatasetsDraw(chart) {
     const dataset = chart.data.datasets?.[0];
-    if (!dataset || dataset.customType !== "cigarette-matrix") return;
+    if (!dataset || dataset.customType !== "cigarette-timeline") return;
 
     const meta = chart.getDatasetMeta(0);
     const ctx = chart.ctx;
 
-    dataset.data.forEach((dataPoint, index) => {
-      if (
-        dataPoint.__cigaretteIndex === undefined ||
-        dataPoint.__dailyCount === undefined
-      ) return;
+    // Group data points by day (x label)
+    const pointsByDay = {};
+    dataset.data.forEach((point, index) => {
+      if (!pointsByDay[point.x]) pointsByDay[point.x] = [];
+      pointsByDay[point.x].push({ ...point, _index: index });
+    });
 
-      const rect = meta.data[index];
-      if (!rect) return;
+    // Sort points within each day by time (y)
+    Object.keys(pointsByDay).forEach((day) => {
+      pointsByDay[day].sort((a, b) => a.y - b.y);
+    });
 
-      const { x, y, width, height } = rect.getProps(["x", "y", "width", "height"], true);
-      const centerX = x + width / 2;
-      const centerY = y + height / 2;
-      const label = `${dataPoint.__cigaretteIndex}`;
+    // Draw for each day
+    Object.keys(pointsByDay).forEach((day) => {
+      const points = pointsByDay[day];
+      if (points.length === 0) return;
 
-      ctx.save();
-      ctx.shadowColor = "transparent";
-      ctx.fillStyle = "white";
-      ctx.font = "bold 5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(label, centerX, centerY);
-      ctx.restore();
+      // Get x position for this day - use the matrix element width (full column width)
+      const firstRect = meta.data[points[0]._index];
+      if (!firstRect) return;
+      const { x: centerX, width: columnWidth } = firstRect.getProps(["x", "width"], true);
+
+      const barLeft = centerX - columnWidth / 2;
+      const barRight = centerX + columnWidth / 2;
+      const barWidth = columnWidth; // Full column width like before
+
+      // Draw zones ONLY before points that have overlap (countAtTimestamp > 1)
+      // The zone is drawn BETWEEN previous point and this point
+      for (let i = 1; i < points.length; i++) {
+        const currPoint = points[i];
+        const countAtTimestamp = currPoint.__countAtTimestamp || 1;
+
+        // ONLY draw zone if current point has multiple cigarettes (overlap)
+        if (countAtTimestamp <= 1) continue;
+
+        const prevPoint = points[i - 1];
+
+        const prevRect = meta.data[prevPoint._index];
+        const currRect = meta.data[currPoint._index];
+        if (!prevRect || !currRect) continue;
+
+        const { y: y1 } = prevRect.getProps(["y"], true);
+        const { y: y2 } = currRect.getProps(["y"], true);
+
+        // Zone spans from bottom of previous bar to top of current bar
+        const barHeight = 7; // Same as matrix element height
+        const zoneTop = y1 + barHeight / 2;
+        const zoneBottom = y2 - barHeight / 2;
+        const zoneHeight = zoneBottom - zoneTop;
+
+        if (zoneHeight <= 0) continue;
+
+        // Zone color based on AVERAGE interval (pre-calculated)
+        const zoneColor = currPoint.__zoneColor || colorLongIntervalThreashold.value;
+
+        // Draw zone rectangle - full width of column, behind the bars
+        ctx.save();
+        ctx.fillStyle = zoneColor + "40"; // 25% opacity
+        ctx.fillRect(barLeft, zoneTop, barWidth, zoneHeight);
+        ctx.restore();
+
+        // Draw "+N" in zone center where N = additional cigarettes (countAtTimestamp - 1)
+        const additionalCount = countAtTimestamp - 1;
+        if (additionalCount > 0) {
+          ctx.save();
+          ctx.fillStyle = zoneColor;
+          ctx.font = "bold 9px sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(`+${additionalCount}`, centerX, zoneTop + zoneHeight / 2);
+          ctx.restore();
+        }
+
+
+      }
+
+      // Draw display number on each matrix element (cigarette bar)
+      points.forEach((point) => {
+        const rect = meta.data[point._index];
+        if (!rect) return;
+
+        const { y: centerY } = rect.getProps(["y"], true);
+
+        // Display number (last cigarette of group) on the bar
+        const displayNumber = point.__displayNumber || point.__dayCigaretteIndex || 1;
+        ctx.save();
+        ctx.fillStyle = "white";
+        ctx.font = "bold 8px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${displayNumber}`, centerX, centerY);
+        ctx.restore();
+      });
     });
   },
 };
@@ -149,7 +220,7 @@ Chart.register(
   BarController,
   MatrixController,
   MatrixElement,
-  cigaretteIndexPlugin
+  cigaretteTimelinePlugin
 );
 
 /** ---------- Settings & state ---------- */
@@ -255,43 +326,112 @@ function renderChartsForWindow(offset) {
     d.toLocaleDateString(locale.value, { weekday: "short", day: "2-digit", timeZone: "Europe/Brussels" })
   );
 
-  // 6) Routine matrix points
+  // 6) Routine timeline points (groups by day, then by timestamp with 3-min tolerance)
   const routineData = [];
-  const lastByLabel = {};
-  const counterByDayKey = {};
 
+  const GROUP_TOLERANCE_MS = 3 * 60 * 1000; // 3 minutes in milliseconds
+
+  // First, group events by day
+  const eventsByDay = {};
   filteredDates.forEach((eventDate) => {
     const dayStart = getAdjustedDayStart(eventDate);
     const dayKey = ymdLocal(dayStart);
-
-    // Y position (hours since 04:00, wrap 00:00..03:59 to 24+)
-    const h = eventDate.getHours();
-    const m = eventDate.getMinutes();
-    let y = h + m / 60;
-    if (y < 4) y += 24;
-
     const xLabel = formatDayLabel(dayStart, locale.value);
-    const timestamp = eventDate.getTime();
-    const dayCount = countByDayKey[dayKey] || 0;
-    counterByDayKey[dayKey] = (counterByDayKey[dayKey] || 0) + 1;
+    if (!eventsByDay[xLabel]) eventsByDay[xLabel] = [];
+    eventsByDay[xLabel].push(eventDate);
+  });
 
-    // Color based on interval from previous event of the same day column
-    let color = colorLongIntervalThreashold.value;
-    if (lastByLabel[xLabel]) {
-      const diffMin = (timestamp - lastByLabel[xLabel]) / 60000;
-      if (diffMin < shortIntervalThreashold) color = colorShortIntervalThreashold.value;
-      else if (diffMin < mediumIntervalThreashold) color = colorMediumIntervalThreashold.value;
-    }
-    lastByLabel[xLabel] = timestamp;
+  // For each day, group by timestamp with tolerance, then create timeline points
+  Object.keys(eventsByDay).forEach((xLabel) => {
+    const dayEvents = eventsByDay[xLabel].sort((a, b) => a - b);
+    
+    // Group by timestamp with tolerance
+    const eventGroups = [];
+    dayEvents.forEach((eventDate) => {
+      const timestamp = eventDate.getTime();
+      let foundGroup = null;
+      for (const group of eventGroups) {
+        if (Math.abs(timestamp - group.timestamp) <= GROUP_TOLERANCE_MS) {
+          foundGroup = group;
+          break;
+        }
+      }
+      if (foundGroup) {
+        foundGroup.events.push(eventDate);
+        const totalTs = foundGroup.events.reduce((sum, e) => sum + e.getTime(), 0);
+        foundGroup.timestamp = totalTs / foundGroup.events.length;
+      } else {
+        eventGroups.push({ timestamp, events: [eventDate] });
+      }
+    });
 
-    routineData.push({
-      x: xLabel,
-      y,
-      v: 1,
-      color,
-      __sourceDate: eventDate,
-      __dailyCount: dayCount,
-      __cigaretteIndex: counterByDayKey[dayKey],
+    // Sort groups by timestamp
+    eventGroups.sort((a, b) => a.timestamp - b.timestamp);
+
+    // Create timeline points with day cigarette index and intervals
+    let dayCigaretteIndex = 0; // 1st, 2nd, 3rd cigarette of the day
+    let lastTimestamp = null;
+
+    eventGroups.forEach((group) => {
+      const timestamp = group.timestamp;
+      const eventsAtTimestamp = group.events;
+      const eventDate = eventsAtTimestamp[0];
+      const countAtTimestamp = eventsAtTimestamp.length;
+
+      // The display number is the LAST cigarette of this group
+      // e.g., if we're at 3rd cigarette and add 2 more, display "5"
+      dayCigaretteIndex += countAtTimestamp;
+      const displayNumber = dayCigaretteIndex; // The number shown on the bar
+
+      const dayStart = getAdjustedDayStart(eventDate);
+      const dayKey = ymdLocal(dayStart);
+
+      // Y position (hours since 04:00, wrap 00:00..03:59 to 24+)
+      const h = eventDate.getHours();
+      const m = eventDate.getMinutes();
+      let y = h + m / 60;
+      if (y < 4) y += 24;
+
+      // Calculate interval from previous group in same day
+      let intervalFromPrevious = 0;
+      if (lastTimestamp !== null) {
+        intervalFromPrevious = (timestamp - lastTimestamp) / 60000; // minutes
+      }
+      lastTimestamp = timestamp;
+
+      // For zone color: use AVERAGE interval when multiple cigarettes at same timestamp
+      // e.g., interval 60min, 2 cigarettes → average 30min each
+      const avgIntervalForZone = countAtTimestamp > 1 
+        ? intervalFromPrevious / countAtTimestamp 
+        : intervalFromPrevious;
+
+      // Color based on average interval for zone
+      let zoneColor = colorLongIntervalThreashold.value;
+      if (avgIntervalForZone > 0) {
+        if (avgIntervalForZone < shortIntervalThreashold) zoneColor = colorShortIntervalThreashold.value;
+        else if (avgIntervalForZone < mediumIntervalThreashold) zoneColor = colorMediumIntervalThreashold.value;
+      }
+
+      // Bar color based on the interval to THIS cigarette (not average)
+      let barColor = colorLongIntervalThreashold.value;
+      if (intervalFromPrevious > 0) {
+        if (intervalFromPrevious < shortIntervalThreashold) barColor = colorShortIntervalThreashold.value;
+        else if (intervalFromPrevious < mediumIntervalThreashold) barColor = colorMediumIntervalThreashold.value;
+      }
+
+      routineData.push({
+        x: xLabel,
+        y,
+        v: 1,
+        color: barColor, // Bar color
+        __sourceDate: eventDate,
+        __dayCigaretteIndex: dayCigaretteIndex, // 1, 2, 3, 4, 5...
+        __displayNumber: displayNumber, // Number to show on bar (last of group)
+        __countAtTimestamp: countAtTimestamp, // How many at this timestamp
+        __intervalFromPrevious: intervalFromPrevious, // Raw interval
+        __avgIntervalForZone: avgIntervalForZone, // Average interval for zone color
+        __zoneColor: zoneColor, // Pre-calculated zone color
+      });
     });
   });
 
@@ -317,7 +457,7 @@ function renderChartsForWindow(offset) {
     barChartInstance.update();
   }
 
-  // 8) Create/update routine matrix
+  // 8) Create/update routine timeline
   if (!routineChartInstance) {
     routineChartInstance = new Chart(routineChartRef.value, {
       type: "matrix",
@@ -326,11 +466,11 @@ function renderChartsForWindow(offset) {
           {
             label: "Cigarettes",
             type: "matrix",
-            customType: "cigarette-matrix",
+            customType: "cigarette-timeline",
             data: routineData,
-            backgroundColor: (ctx) => ctx.raw.color,
-            width: ({ chart }) => (chart.chartArea?.width || 0) / 7 - 3,
-            height: 7,
+            backgroundColor: (ctx) => ctx.raw.color, // Color the matrix elements
+            width: ({ chart }) => (chart.chartArea?.width || 0) / 7 - 3, // Full column width like before
+            height: 7, // Same height as before
           },
         ],
       },
@@ -338,7 +478,7 @@ function renderChartsForWindow(offset) {
         responsive: true,
         animation: false,
         plugins: {
-          cigaretteIndexPlugin: {},
+          cigaretteTimelinePlugin: {},
           tooltip: {
             callbacks: {
               title: (ctx) =>
@@ -350,7 +490,19 @@ function renderChartsForWindow(offset) {
                   minute: "2-digit",
                   timeZone: "Europe/Brussels",
                 }),
-              label: () => null,
+              label: (ctx) => {
+                const raw = ctx.raw;
+                const lines = [
+                  `Total: ${raw.__cumulativeCount}`,
+                  `Ajoutées: +${raw.__countAtTimestamp}`,
+                ];
+                if (raw.__intervalFromPrevious > 0) {
+                  const h = Math.floor(raw.__intervalFromPrevious / 60);
+                  const m = Math.round(raw.__intervalFromPrevious % 60);
+                  lines.push(`Intervalle: ${h > 0 ? h + "h" : ""}${m}min`);
+                }
+                return lines;
+              },
             },
           },
           legend: { display: false },
