@@ -147,12 +147,8 @@ const cigaretteTimelinePlugin = {
       // Centre X de la colonne : via l'axe X de Chart.js avec le label (string),
       // pas l'index numérique. Avec offset: true, c'est le centre de la barre.
       const centerX = xScale.getPixelForValue(day);
-      // Largeur d'une colonne : distance entre deux ticks consécutifs
-      const nextDayIndex = dayIndex + 1;
-      const nextLabel = labels[nextDayIndex];
-      const columnWidth = nextLabel
-        ? Math.abs(xScale.getPixelForValue(nextLabel) - centerX)
-        : (chart.chartArea?.width || 0) / 7 - 3;
+      // Largeur d'une colonne : même formule que le dataset des barres
+      const columnWidth = (chart.chartArea?.width || 0) / 7 - 3;
       const barLeft = centerX - columnWidth / 2;
       const barWidth = columnWidth;
 
@@ -165,17 +161,14 @@ const cigaretteTimelinePlugin = {
         // Zone seulement si l'intervalle dépasse le seuil de regroupement (3 min)
         if (intervalFromPrevious <= 3) continue;
 
-        const prevRect = meta.data[prevPoint._index];
-        const currRect = meta.data[currPoint._index];
-        if (!prevRect || !currRect) continue;
+        // Positions Y du centre de chaque barre via l'échelle Y (fiable)
+        const pixelPrev = yScale.getPixelForValue(prevPoint.y);
+        const pixelCurr = yScale.getPixelForValue(currPoint.y);
 
-        const { y: y1 } = prevRect.getProps(["y"], true);
-        const { y: y2 } = currRect.getProps(["y"], true);
-
-        // Zone entre le bas de la barre précédente et le haut de la barre suivante
+        // La zone s'étend du bas de la barre précédente au haut de la barre suivante
         const barHeight = 7;
-        const zoneTop = y1 + barHeight / 2;
-        const zoneBottom = y2 - barHeight / 2;
+        const zoneTop = Math.min(pixelPrev, pixelCurr) + barHeight / 2;
+        const zoneBottom = Math.max(pixelPrev, pixelCurr) - barHeight / 2;
         const zoneHeight = zoneBottom - zoneTop;
 
         if (zoneHeight <= 0) continue;
@@ -191,7 +184,7 @@ const cigaretteTimelinePlugin = {
         const zoneColor =
           currPoint.__zoneColor || colorLongIntervalThreashold.value;
 
-        // Rectangle de la zone (pleine largeur de la colonne)
+        // Rectangle de la zone (pleine largeur de la colonne, même largeur que les barres)
         ctx.save();
         ctx.fillStyle = zoneColor + "40"; // 25% opacity
         ctx.fillRect(barLeft, zoneTop, barWidth, zoneHeight);
