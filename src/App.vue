@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, watch, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import Header from "./components/Header.vue";
 import BottomNav from "./components/BottomNav.vue";
@@ -9,6 +9,30 @@ const route = useRoute();
 const isSharePage = computed(() => route.path === "/share");
 
 const { version, updateAvailable, reloadApp } = useAppVersion();
+
+// Rechargement automatique quand une nouvelle version est détectée.
+// Aucun clic manuel n'est nécessaire : la page se recharge seule après un
+// court délai pour laisser le temps de lire l'information.
+let autoReloadTimer = null;
+
+watch(
+  updateAvailable,
+  (isAvailable) => {
+    if (isAvailable && !autoReloadTimer) {
+      autoReloadTimer = setTimeout(() => {
+        reloadApp();
+      }, 3000);
+    }
+  },
+  { immediate: true }
+);
+
+onUnmounted(() => {
+  if (autoReloadTimer) {
+    clearTimeout(autoReloadTimer);
+    autoReloadTimer = null;
+  }
+});
 </script>
 
 <template>
@@ -23,28 +47,25 @@ const { version, updateAvailable, reloadApp } = useAppVersion();
     <!-- BottomNav caché sur /share -->
     <BottomNav v-if="!isSharePage" />
 
+    <!-- Mise à jour disponible : toast non bloquant + rechargement automatique -->
     <transition name="fade">
       <div
         v-if="updateAvailable"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm"
+        class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm shadow-lg"
       >
-        <div
-          class="bg-white rounded-lg shadow-xl w-[90%] max-w-md p-6 space-y-4 text-center"
-        >
-          <p class="text-sm text-neutral-600">
-            {{ $t("newVersionAvailable") }}
-            <span v-if="version">({{ version }})</span>
-          </p>
-
-          <div class="flex justify-center mt-4">
-            <button
-              @click="reloadApp"
-              class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium transition"
-            >
-              {{ $t("refresh") }}
-            </button>
-          </div>
+        <div class="flex items-center gap-2">
+          <span>{{ $t("newVersionAvailable") }}</span>
+          <span v-if="version" class="font-medium">({{ version }})</span>
         </div>
+        <div class="text-xs text-amber-700">
+          {{ $t("updateAutoReload") }}
+        </div>
+        <button
+          @click="reloadApp"
+          class="text-amber-700 underline text-xs font-medium hover:text-amber-800"
+        >
+          {{ $t("refreshNow") }}
+        </button>
       </div>
     </transition>
   </div>
