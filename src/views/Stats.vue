@@ -113,6 +113,16 @@ const cigaretteTimelinePlugin = {
 
     const meta = chart.getDatasetMeta(0);
     const ctx = chart.ctx;
+    const xScale = chart.scales.x;
+    const yScale = chart.scales.y;
+    const labels = xScale.getLabels ? xScale.getLabels() : (chart.data.labels || []);
+    if (!xScale) return;
+
+    // Map label -> index pour retrouver la colonne de chaque jour
+    const labelToIndex = {};
+    labels.forEach((label, idx) => {
+      labelToIndex[label] = idx;
+    });
 
     // Group data points by day (x label)
     const pointsByDay = {};
@@ -131,25 +141,29 @@ const cigaretteTimelinePlugin = {
       const points = pointsByDay[day];
       if (points.length === 0) return;
 
-      // Get x position for this day - use the matrix element width (full column width)
-      const firstRect = meta.data[points[0]._index];
-      if (!firstRect) return;
-      const { x: centerX, width: columnWidth } = firstRect.getProps(["x", "width"], true);
+      const dayIndex = labelToIndex[day];
+      if (dayIndex === undefined) return;
 
+      // Centre X de la colonne : via l'axe X de Chart.js avec le label (string),
+      // pas l'index numérique. Avec offset: true, c'est le centre de la barre.
+      const centerX = xScale.getPixelForValue(day);
+      // Largeur d'une colonne : distance entre deux ticks consécutifs
+      const nextDayIndex = dayIndex + 1;
+      const nextLabel = labels[nextDayIndex];
+      const columnWidth = nextLabel
+        ? Math.abs(xScale.getPixelForValue(nextLabel) - centerX)
+        : (chart.chartArea?.width || 0) / 7 - 3;
       const barLeft = centerX - columnWidth / 2;
-      const barRight = centerX + columnWidth / 2;
-      const barWidth = columnWidth; // Full column width like before
+      const barWidth = columnWidth;
 
-      // Draw zones ONLY before points that have overlap (countAtTimestamp > 1)
-      // The zone is drawn BETWEEN previous point and this point
+      // --- Zones entre cigarettes consécutives (intervalle > 3 min) ---
       for (let i = 1; i < points.length; i++) {
         const currPoint = points[i];
-        const countAtTimestamp = currPoint.__countAtTimestamp || 1;
-
-        // ONLY draw zone if current point has multiple cigarettes (overlap)
-        if (countAtTimestamp <= 1) continue;
-
         const prevPoint = points[i - 1];
+        const intervalFromPrevious = currPoint.__intervalFromPrevious || 0;
+
+        // Zone seulement si l'intervalle dépasse le seuil de regroupement (3 min)
+        if (intervalFromPrevious <= 3) continue;
 
         const prevRect = meta.data[prevPoint._index];
         const currRect = meta.data[currPoint._index];
@@ -158,53 +172,60 @@ const cigaretteTimelinePlugin = {
         const { y: y1 } = prevRect.getProps(["y"], true);
         const { y: y2 } = currRect.getProps(["y"], true);
 
-        // Zone spans from bottom of previous bar to top of current bar
-        const barHeight = 7; // Same as matrix element height
+        // Zone entre le bas de la barre précédente et le haut de la barre suivante
+        const barHeight = 7;
         const zoneTop = y1 + barHeight / 2;
         const zoneBottom = y2 - barHeight / 2;
         const zoneHeight = zoneBottom - zoneTop;
 
         if (zoneHeight <= 0) continue;
 
-        // Zone color based on AVERAGE interval (pre-calculated)
-        const zoneColor = currPoint.__zoneColor || colorLongIntervalThreashold.value;
+        // Nombre de cigarettes fumées dans cet intervalle (cumulatif - précédent)
+        const additionalCount =
+          currPoint.__dayCigaretteIndex - prevPoint.__dayCigaretteIndex;
 
-        // Draw zone rectangle - full width of column, behind the bars
+        // Zone seulement si au moins 2 cigarettes supplémentaires dans l'intervalle
+        if (additionalCount < 2) continue;
+
+        // Couleur selon l'intervalle moyen (pré-calculé dans les données)
+        const zoneColor =
+          currPoint.__zoneColor || colorLongIntervalThreashold.value;
+
+        // Rectangle de la zone (pleine largeur de la colonne)
         ctx.save();
         ctx.fillStyle = zoneColor + "40"; // 25% opacity
         ctx.fillRect(barLeft, zoneTop, barWidth, zoneHeight);
         ctx.restore();
 
-        // Draw "+N" in zone center where N = additional cigarettes (countAtTimestamp - 1)
-        const additionalCount = countAtTimestamp - 1;
+        // Texte +N au centre de la zone
         if (additionalCount > 0) {
           ctx.save();
           ctx.fillStyle = zoneColor;
           ctx.font = "bold 9px sans-serif";
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(`+${additionalCount}`, centerX, zoneTop + zoneHeight / 2);
+          ctx.fillText("+" + additionalCount, centerX, zoneTop + zoneHeight / 2);
           ctx.restore();
         }
-
-
       }
 
-      // Draw display number on each matrix element (cigarette bar)
+      // --- Numéro de cigarette au centre de chaque barre ---
       points.forEach((point) => {
         const rect = meta.data[point._index];
         if (!rect) return;
 
-        const { y: centerY } = rect.getProps(["y"], true);
+        // Centre Y via l'axe Y de Chart.js (position exacte de la barre sur le canvas)
+        const centerY = yScale.getPixelForValue(point.y);
 
-        // Display number (last cigarette of group) on the bar
-        const displayNumber = point.__displayNumber || point.__dayCigaretteIndex || 1;
+        const displayNumber =
+          point.__displayNumber || point.__dayCigaretteIndex || 1;
+
         ctx.save();
         ctx.fillStyle = "white";
         ctx.font = "bold 8px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(`${displayNumber}`, centerX, centerY);
+        ctx.fillText("" + displayNumber, centerX, centerY);
         ctx.restore();
       });
     });
