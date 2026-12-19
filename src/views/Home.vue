@@ -37,15 +37,6 @@
       >
         {{ $t("addCigarette") }}
       </button>
-
-      <div class="mt-3 text-center">
-        <button
-          @click="addTaxedCigarette"
-          class="text-sm text-amber-600 hover:text-amber-700 underline hover:no-underline transition-colors"
-        >
-          {{ $t("addTaxedCigarette") }}
-        </button>
-      </div>
     </div>
 
     <!-- Bouton de partage discret en bas -->
@@ -70,12 +61,10 @@ const enablePreviousDayComparison =
 const STORAGE_KEY = "smokeEvents";
 const STORAGE_KEY_TAXED = "smokeEventsTaxed";
 const events = ref([]);
-const taxedEvents = ref([]);
 const nowTimestamp = ref(Date.now());
 
 const updateEvents = () => {
   events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-  taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
 };
 
 const addCigarette = () => {
@@ -83,13 +72,6 @@ const addCigarette = () => {
   events.value.push(now);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(events.value));
   updateTimeSinceLast();
-};
-
-const addTaxedCigarette = () => {
-  const now = Date.now();
-  taxedEvents.value.push(now);
-  localStorage.setItem(STORAGE_KEY_TAXED, JSON.stringify(taxedEvents.value));
-  // Taxed cigarettes don't update timeSinceLast (they don't count as regular cigarettes)
 };
 
 const getLocalDayBounds = () => {
@@ -119,7 +101,8 @@ const count = computed(() => filteredEvents.value.length);
 
 const filteredTaxedEvents = computed(() => {
   const { start, end } = getLocalDayBounds();
-  return taxedEvents.value.filter((ts) => ts >= start && ts < end);
+  const taxed = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
+  return taxed.filter((ts) => ts >= start && ts < end);
 });
 
 const taxedCount = computed(() => filteredTaxedEvents.value.length);
@@ -264,9 +247,6 @@ onMounted(() => {
 
   // Listen for storage changes from other tabs
   window.addEventListener("storage", (e) => {
-    if (e.key === STORAGE_KEY_TAXED) {
-      taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
-    }
     if (e.key === STORAGE_KEY) {
       events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
       updateTimeSinceLast();
