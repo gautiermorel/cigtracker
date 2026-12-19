@@ -44,8 +44,8 @@
           <span>{{ $t("totalCigs") || "Total cigarettes" }}</span>
           <strong>{{ totalCigs }}</strong>
         </div>
-        <div class="flex justify-between text-amber-600">
-          <span>{{ $t("taxedCigarette") || "Taxed cigarettes" }} (total)</span>
+        <div class="flex justify-between">
+          <span>{{ $t("taxedCigarette") || "Taxed cigarettes" }}</span>
           <strong>{{ totalTaxedCigs }}</strong>
         </div>
         <!-- <div class="flex justify-between">

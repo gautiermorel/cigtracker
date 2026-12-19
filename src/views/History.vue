@@ -29,11 +29,11 @@
             <div class="text-sm text-neutral-700">
               {{ $t("cost") }} :
               <strong>{{ getDayCost(entry.date) }}</strong>
-              <span v-if="getDayCostDetails(entry.date).coveredCount > 0" class="text-green-600 ml-2 text-xs">
-                ({{ getDayCostDetails(entry.date).coveredCount }} couvertes = {{ formatCurrency(getDayCostDetails(entry.date).coveredTotalCents) }})
+              <span v-if="getDayCostDetails(entry.date).coveredCount > 0" class="ml-2 text-xs">
+                ({{ getDayCostDetails(entry.date).coveredCount }} au prix d'achat = {{ formatCurrency(getDayCostDetails(entry.date).coveredTotalCents) }})
               </span>
-              <span v-if="getDayCostDetails(entry.date).uncoveredCount > 0" class="text-amber-600 ml-2 text-xs">
-                ({{ getDayCostDetails(entry.date).uncoveredCount }} au prix règle = {{ formatCurrency(getDayCostDetails(entry.date).totalCents) }})
+              <span v-if="getDayCostDetails(entry.date).uncoveredCount > 0" class="ml-2 text-xs">
+                ({{ getDayCostDetails(entry.date).uncoveredCount }} au prix en vigueur = {{ formatCurrency(getDayCostDetails(entry.date).totalCents) }})
               </span>
             </div>
           </div>
@@ -285,7 +285,8 @@ const dayCostsFIFO = computed(() => {
   const purchaseQueue = purchases.map(p => ({
     quantity: p.quantity,
     unitPriceCents: p.unitPriceCents,
-    purchasedAt: p.purchasedAt
+    purchasedAt: p.purchasedAt,
+    comment: p.comment,
   }));
 
   // For each date in chronological order
@@ -384,9 +385,9 @@ const getCigaretteCostLabel = (date, realIndex, isTaxed) => {
   
   if (detail.covered) {
     // Show purchase price even for covered cigarettes
-    return `📦 achat ${detail.purchaseDate} (${formatCurrency(detail.unitPriceCents)})`;
+    return `achat ${detail.purchaseDate} (${formatCurrency(detail.unitPriceCents)})`;
   } else {
-    return `💰 ${formatCurrency(detail.unitPriceCents)}`;
+    return `${formatCurrency(detail.unitPriceCents)}`;
   }
 };
 
@@ -401,7 +402,7 @@ const getCigaretteCostClass = (date, realIndex, isTaxed) => {
   const detail = getCigaretteCostDetail(date, position);
   if (!detail) return 'text-neutral-400';
   
-  return detail.covered ? 'text-green-600' : 'text-amber-600';
+  return detail.covered ? 'text-green-600' : 'text-neutral-600';
 };
 
 const diff = (index) => {
