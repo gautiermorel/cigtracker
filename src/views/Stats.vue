@@ -44,6 +44,10 @@
           <span>{{ $t("totalCigs") || "Total cigarettes" }}</span>
           <strong>{{ totalCigs }}</strong>
         </div>
+        <div class="flex justify-between text-amber-600">
+          <span>{{ $t("taxedCigarette") || "Taxed cigarettes" }} (total)</span>
+          <strong>{{ totalTaxedCigs }}</strong>
+        </div>
         <!-- <div class="flex justify-between">
           <span>{{ $t("avgPerDayAllDays") || "Average per day (all days)" }}</span>
           <strong>{{ avgPerDayAllDays }}</strong>
@@ -54,7 +58,10 @@
         </div>
         <div class="flex justify-between">
           <span>{{ $t("totalSpent") || "Total spent" }}</span>
-          <strong>{{ totalSpent }}€</strong>
+          <strong>
+            {{ (totalCigs * (Number(price) || 0)).toFixed(2) }}€
+            <span class="text-amber-600 ml-1">+{{ (totalTaxedCigs * (Number(price) || 0)).toFixed(2) }}€</span>
+          </strong>
         </div>
       </div>
       <p v-if="daysCoveredInfo" class="text-xs text-neutral-500">
@@ -239,6 +246,7 @@ Chart.register(
 
 /** ---------- Settings & state ---------- */
 const STORAGE_KEY = "smokeEvents";
+const STORAGE_KEY_TAXED = "smokeEventsTaxed";
 
 const shortIntervalThreashold = parseInt(localStorage.getItem("shortIntervalThreashold")) || 30;
 const mediumIntervalThreashold = parseInt(localStorage.getItem("mediumIntervalThreashold")) || 60;
@@ -263,6 +271,7 @@ const windowOffset = ref(0);
 const windowOptions = ref([]);
 const averagePerDay = ref("0.0");
 const rawEvents = ref([]);
+const taxedEvents = ref([]);
 
 const currentWindowLabel = computed(() => makeWindowLabel(windowOffset.value));
 
@@ -584,6 +593,22 @@ const countByDayKeyGlobal = computed(() => {
 const totalCigs = computed(() => Object.values(countByDayKeyGlobal.value).reduce((a, b) => a + b, 0));
 const consumedDaysGlobal = computed(() => Object.values(countByDayKeyGlobal.value).filter((n) => n > 0).length);
 
+// Taxed cigarettes count (excluding current day)
+const countByDayKeyTaxedGlobal = computed(() => {
+  const map = {};
+  const todayStart = getAdjustedDayStart(new Date());
+  taxedEvents.value.forEach((ts) => {
+    const d = new Date(ts);
+    if (d >= todayStart) return; // exclude current day
+    const dayStart = getAdjustedDayStart(d);
+    const key = ymdLocal(dayStart);
+    map[key] = (map[key] || 0) + 1;
+  });
+  return map;
+});
+
+const totalTaxedCigs = computed(() => Object.values(countByDayKeyTaxedGlobal.value).reduce((a, b) => a + b, 0));
+
 const avgPerDayAllDays = computed(() => {
   if (!daysCovered.value) return "0.0";
   return (totalCigs.value / daysCovered.value).toFixed(1);
@@ -594,7 +619,7 @@ const avgPerDayConsumedDays = computed(() => {
   return (totalCigs.value / consumedDaysGlobal.value).toFixed(1);
 });
 
-const totalSpent = computed(() => (totalCigs.value * (Number(price.value) || 0)).toFixed(2));
+const totalSpent = computed(() => ((totalCigs.value + totalTaxedCigs.value) * (Number(price.value) || 0)).toFixed(2));
 
 const daysCoveredInfo = computed(() => {
   if (!firstDayStart.value) return "";
@@ -629,6 +654,7 @@ function buildWindowOptions() {
 /** ---------- Init & watchers ---------- */
 onMounted(() => {
   rawEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
   price.value = Number(localStorage.getItem("pricePerCig")) || price.value;
 
   buildWindowOptions();
@@ -640,6 +666,10 @@ onMounted(() => {
       rawEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
       buildWindowOptions();
       renderChartsForWindow(windowOffset.value);
+    }
+    if (e.key === STORAGE_KEY_TAXED) {
+      taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
+      // Taxed events only affect totalSpent, so we don't need to re-render charts
     }
   });
 });

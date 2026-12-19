@@ -40,6 +40,9 @@ const messages = {
     avgPerDayAllDays: 'Avg per day',
     avgPerDayConsumedDays: 'Average',
     totalSpent: 'Spent',
+    taxedCigarette: 'Taxed cigarette',
+    addTaxedCigarette: 'Add a taxed cigarette',
+    taxedCount: '+{{count}} taxed',
   },
   fr: {
     home: "Accueil",
@@ -80,6 +83,9 @@ const messages = {
     avgPerDayAllDays: 'Moy/Jour',
     avgPerDayConsumedDays: 'Moyenne par jour',
     totalSpent: 'Total',
+    taxedCigarette: 'Cigarette taxée',
+    addTaxedCigarette: 'Ajouter une cigarette taxée',
+    taxedCount: '+{{count}} taxée(s)',
   },
 };
 

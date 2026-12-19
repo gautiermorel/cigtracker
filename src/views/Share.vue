@@ -26,6 +26,9 @@
         <!-- Compteur principal -->
         <h1 class="text-3xl font-semibold text-neutral-900 mb-1 lowercase">
           {{ count }} {{ $t("cigarette") }}<span v-if="count > 1">s</span>
+          <span v-if="taxed > 0" class="text-lg font-normal text-amber-600 ml-2">
+            (+{{ taxed }})
+          </span>
         </h1>
 
         <!-- Temps depuis la dernière cigarette -->
@@ -49,12 +52,14 @@ const route = useRoute();
 
 const name = ref("Inconnu");
 const count = ref(0);
+const taxed = ref(0);
 const last = ref(null);
 const themeColor = localStorage.getItem("themeColor") || "#ef4444";
 
 onMounted(() => {
   name.value = route.query.name || "Inconnu";
   count.value = parseInt(route.query.count) || 0;
+  taxed.value = parseInt(route.query.taxed) || 0;
   last.value = parseInt(route.query.last) || null;
 });
 

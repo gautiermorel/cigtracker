@@ -16,6 +16,9 @@
             </div>
             <div class="text-sm text-neutral-700">
               {{ $t("cigarette") }} : <strong>{{ entry.count }}</strong>
+              <span v-if="entry.taxedCount > 0" class="text-amber-600 ml-2">
+                (+{{ entry.taxedCount }} taxée{{ entry.taxedCount > 1 ? 's' : '' }})
+              </span>
             </div>
             <div class="text-sm text-neutral-700">
               Nicotine :
@@ -25,7 +28,7 @@
             </div>
             <div class="text-sm text-neutral-700">
               {{ $t("cost") }} :
-              <strong>{{ (entry.count * pricePerCig).toFixed(2) }} €</strong>
+              <strong>{{ ((entry.count + entry.taxedCount) * pricePerCig).toFixed(2) }} €</strong>
             </div>
           </div>
           <div class="text-sm text-neutral-500">
@@ -34,7 +37,8 @@
         </div>
 
         <div v-if="expandedDay === entry.date" class="mt-4 space-y-3">
-          <ul class="space-y-2">
+          <!-- Regular cigarettes -->
+          <ul class="space-y-2" v-if="sorted[entry.date] && sorted[entry.date].length > 0">
             <li
               v-for="(item, i) in sorted[entry.date]"
               :key="item.realIndex"
@@ -55,15 +59,9 @@
                   "
                 />
                 <span v-if="i > 0" class="text-xs text-neutral-500">
-                  +{{
-                    computeDiffMinutes(
-                      sorted[entry.date][i - 1].time,
-                      item.time,
-                      entry.date
-                    )
-                  }}min
+                  +{{ computeDiffMinutes( sorted[entry.date][i - 1].time, item.time, entry.date ) }}
                 </span>
-                <span v-else class="text-xs text-neutral-400">–</span>
+                <span v-else class="text-xs text-neutral-400">{{ '–' }}</span>
                 <span v-if="isNextDay(item.time)" class="text-xs text-blue-500">
                   → {{ getNextDate(entry.date) }}
                 </span>
@@ -76,11 +74,56 @@
               </button>
             </li>
           </ul>
+
+          <!-- Taxed cigarettes -->
+          <ul class="space-y-2" v-if="taxedSorted[entry.date] && taxedSorted[entry.date].length > 0">
+            <li
+              v-for="(item, i) in taxedSorted[entry.date]"
+              :key="'taxed-' + item.realIndex"
+              class="flex items-center justify-between gap-3 border border-amber-300 bg-amber-50 rounded-lg px-4 py-2"
+            >
+              <div class="flex items-center gap-2">
+                <span class="text-xs text-amber-600 font-medium">{{ $t("taxedCigarette") }} {{ i + 1 }}</span>
+                <input
+                  type="time"
+                  class="text-sm text-neutral-800 border border-amber-300 rounded-md px-2 py-1 w-28 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                  v-model="taxedTimeInputs[entry.date][item.realIndex]"
+                  @change="
+                    debouncedUpdateTaxedTime(
+                      entry.date,
+                      item.realIndex,
+                      taxedTimeInputs[entry.date][item.realIndex]
+                    )
+                  "
+                />
+                <span v-if="i > 0" class="text-xs text-neutral-500">
+                  +{{ computeDiffMinutes( taxedSorted[entry.date][i - 1].time, item.time, entry.date ) }}
+                </span>
+                <span v-else class="text-xs text-neutral-400">{{ '–' }}</span>
+                <span v-if="isNextDay(item.time)" class="text-xs text-blue-500">
+                  → {{ getNextDate(entry.date) }}
+                </span>
+              </div>
+              <button
+                @click="removeTaxedSmoke(entry.date, item.realIndex)"
+                class="text-red-500 text-sm hover:underline"
+              >
+                <Trash2 class="w-4 h-4" />
+              </button>
+            </li>
+          </ul>
+
           <button
             @click="addSmoke(entry.date)"
             class="text-sm text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-md transition"
           >
             + {{ $t("addCigarette") }}
+          </button>
+          <button
+            @click="addTaxedSmoke(entry.date)"
+            class="text-sm text-amber-700 bg-amber-100 hover:bg-amber-200 border border-amber-300 px-4 py-2 rounded-md transition mt-2 w-full"
+          >
+            + {{ $t("addTaxedCigarette") }}
           </button>
         </div>
       </li>
@@ -88,20 +131,27 @@
   </div>
 </template>
 
+
+
 <script setup>
 import { ref, reactive, computed, onMounted } from "vue";
 import { Trash2 } from "lucide-vue-next";
 import { DateTime } from "luxon";
 
 const STORAGE_KEY = "smokeEvents";
+const STORAGE_KEY_TAXED = "smokeEventsTaxed";
 const nicotinePerCig = parseFloat(localStorage.getItem("nicotinePerCig")) || 4;
 const pricePerCig = parseFloat(localStorage.getItem("pricePerCig")) || 0.5;
 const goal = Number(localStorage.getItem("dailyGoal") || 15);
 
 const events = ref([]);
+const taxedEvents = ref([]);
 const grouped = reactive({});
+const taxedGrouped = reactive({});
 const timeInputs = reactive({});
+const taxedTimeInputs = reactive({});
 const sorted = reactive({});
+const taxedSorted = reactive({});
 const expandedDay = ref(null);
 
 const toggle = (date) => {
@@ -116,7 +166,9 @@ const getShiftedDateKey = (timestamp) => {
 
 onMounted(() => {
   events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
 
+  // Process regular cigarettes
   for (const timestamp of events.value) {
     const dateKey = getShiftedDateKey(timestamp);
     const dt = DateTime.fromMillis(timestamp).toLocal();
@@ -130,10 +182,25 @@ onMounted(() => {
     timeInputs[dateKey].push(dt.toFormat("HH:mm"));
   }
 
+  // Process taxed cigarettes
+  for (const timestamp of taxedEvents.value) {
+    const dateKey = getShiftedDateKey(timestamp);
+    const dt = DateTime.fromMillis(timestamp).toLocal();
+
+    if (!taxedGrouped[dateKey]) {
+      taxedGrouped[dateKey] = [];
+      taxedTimeInputs[dateKey] = [];
+    }
+
+    taxedGrouped[dateKey].push(timestamp);
+    taxedTimeInputs[dateKey].push(dt.toFormat("HH:mm"));
+  }
+
   sortAll();
 });
 
 const sortAll = () => {
+  // Sort regular cigarettes
   for (const date in grouped) {
     const combined = grouped[date].map((ts, i) => {
       const time = timeInputs[date][i];
@@ -148,6 +215,22 @@ const sortAll = () => {
     });
     sorted[date] = combined.sort((a, b) => a.sortKey - b.sortKey);
   }
+
+  // Sort taxed cigarettes
+  for (const date in taxedGrouped) {
+    const combined = taxedGrouped[date].map((ts, i) => {
+      const time = taxedTimeInputs[date][i];
+      const [h, m] = time.split(":").map(Number);
+      const isEarly = h < 4;
+      return {
+        ts,
+        time,
+        realIndex: i,
+        sortKey: isEarly ? h + m / 60 + 24 : h + m / 60,
+      };
+    });
+    taxedSorted[date] = combined.sort((a, b) => a.sortKey - b.sortKey);
+  }
 };
 
 const orderedHistory = computed(() => {
@@ -155,6 +238,7 @@ const orderedHistory = computed(() => {
     .map(([date, timestamps]) => ({
       date,
       count: timestamps.length,
+      taxedCount: taxedGrouped[date]?.length || 0,
     }))
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 });
@@ -284,6 +368,98 @@ const removeSmoke = (date, index) => {
   }
 
   save();
+  sortAll();
+};
+
+// Taxed cigarettes functions
+const saveTaxed = () => {
+  const updated = [];
+  for (const date in taxedGrouped) {
+    updated.push(...taxedGrouped[date]);
+  }
+  localStorage.setItem(STORAGE_KEY_TAXED, JSON.stringify(updated));
+  taxedEvents.value = updated;
+};
+
+let debounceTimeoutTaxed = null;
+const debouncedUpdateTaxedTime = (date, index, time) => {
+  clearTimeout(debounceTimeoutTaxed);
+  debounceTimeoutTaxed = setTimeout(() => {
+    updateTaxedTime(date, index, time);
+  }, 400);
+};
+
+const updateTaxedTime = (date, index, time) => {
+  const dtLocal = DateTime.fromFormat(`${date} ${time}`, "yyyy-MM-dd HH:mm", {
+    zone: "local",
+  });
+  const ts = dtLocal.toUTC().toMillis();
+  const newDateKey = getShiftedDateKey(ts);
+
+  if (newDateKey !== date) {
+    const movedTs = taxedGrouped[date].splice(index, 1)[0];
+    const movedTime = taxedTimeInputs[date].splice(index, 1)[0];
+
+    if (!taxedGrouped[newDateKey]) {
+      taxedGrouped[newDateKey] = [];
+      taxedTimeInputs[newDateKey] = [];
+    }
+
+    taxedGrouped[newDateKey].push(ts);
+    taxedTimeInputs[newDateKey].push(dtLocal.toFormat("HH:mm"));
+
+    expandedDay.value = newDateKey;
+  } else {
+    taxedGrouped[date][index] = ts;
+    taxedTimeInputs[date][index] = dtLocal.toFormat("HH:mm");
+  }
+
+  saveTaxed();
+  sortAll();
+};
+
+const addTaxedSmoke = (date) => {
+  const now = DateTime.local();
+  const dt = now
+    .set({
+      year: Number(date.slice(0, 4)),
+      month: Number(date.slice(5, 7)),
+      day: Number(date.slice(8, 10)),
+      hour: now.hour,
+      minute: now.minute,
+    })
+    .toUTC();
+
+  const ts = dt.toMillis();
+  const targetDate = getShiftedDateKey(ts);
+
+  if (!taxedGrouped[targetDate]) {
+    taxedGrouped[targetDate] = [];
+    taxedTimeInputs[targetDate] = [];
+  }
+
+  taxedGrouped[targetDate].push(ts);
+  taxedTimeInputs[targetDate].push(now.toFormat("HH:mm"));
+
+  saveTaxed();
+  sortAll();
+};
+
+const removeTaxedSmoke = (date, index) => {
+  const confirmed = confirm("Supprimer cette cigarette taxée ?");
+  if (!confirmed) return;
+
+  taxedGrouped[date].splice(index, 1);
+  taxedTimeInputs[date].splice(index, 1);
+
+  if (taxedGrouped[date].length === 0) {
+    delete taxedGrouped[date];
+    delete taxedTimeInputs[date];
+    delete taxedSorted[date];
+    if (expandedDay.value === date) expandedDay.value = null;
+  }
+
+  saveTaxed();
   sortAll();
 };
 </script>

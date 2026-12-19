@@ -7,6 +7,9 @@
     >
       <h1 class="text-3xl font-semibold text-neutral-900 mb-1 lowercase">
         {{ count }} {{ $t("cigarette") }}<span v-if="count > 1">s</span>
+        <span v-if="taxedCount > 0" class="text-lg font-normal text-amber-600 ml-2">
+          (+{{ taxedCount }})
+        </span>
       </h1>
 
       <p class="text-sm text-neutral-500 mb-1">
@@ -34,6 +37,15 @@
       >
         {{ $t("addCigarette") }}
       </button>
+
+      <div class="mt-3 text-center">
+        <button
+          @click="addTaxedCigarette"
+          class="text-sm text-amber-600 hover:text-amber-700 underline hover:no-underline transition-colors"
+        >
+          {{ $t("addTaxedCigarette") }}
+        </button>
+      </div>
     </div>
 
     <!-- Bouton de partage discret en bas -->
@@ -56,11 +68,14 @@ const themeColor = localStorage.getItem("themeColor") || "#ef4444";
 const enablePreviousDayComparison =
   localStorage.getItem("enablePreviousDayComparison") !== "false";
 const STORAGE_KEY = "smokeEvents";
+const STORAGE_KEY_TAXED = "smokeEventsTaxed";
 const events = ref([]);
+const taxedEvents = ref([]);
 const nowTimestamp = ref(Date.now());
 
 const updateEvents = () => {
   events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+  taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
 };
 
 const addCigarette = () => {
@@ -68,6 +83,13 @@ const addCigarette = () => {
   events.value.push(now);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(events.value));
   updateTimeSinceLast();
+};
+
+const addTaxedCigarette = () => {
+  const now = Date.now();
+  taxedEvents.value.push(now);
+  localStorage.setItem(STORAGE_KEY_TAXED, JSON.stringify(taxedEvents.value));
+  // Taxed cigarettes don't update timeSinceLast (they don't count as regular cigarettes)
 };
 
 const getLocalDayBounds = () => {
@@ -94,6 +116,13 @@ const filteredEvents = computed(() => {
 });
 
 const count = computed(() => filteredEvents.value.length);
+
+const filteredTaxedEvents = computed(() => {
+  const { start, end } = getLocalDayBounds();
+  return taxedEvents.value.filter((ts) => ts >= start && ts < end);
+});
+
+const taxedCount = computed(() => filteredTaxedEvents.value.length);
 
 const getPreviousDayBounds = () => {
   const { start } = getLocalDayBounds();
@@ -205,7 +234,7 @@ const shareUrl = computed(() => {
   const userName = localStorage.getItem("userName") || "John Doe";
   return `${window.location.origin}/share?name=${encodeURIComponent(
     userName
-  )}&count=${count.value}&last=${timeSinceLast.value || 0}`;
+  )}&count=${count.value}&taxed=${taxedCount.value}&last=${timeSinceLast.value || 0}`;
 });
 
 const share = () => {
@@ -232,6 +261,18 @@ onMounted(() => {
     nowTimestamp.value = Date.now();
     updateTimeSinceLast();
   }, 60000);
+
+  // Listen for storage changes from other tabs
+  window.addEventListener("storage", (e) => {
+    if (e.key === STORAGE_KEY_TAXED) {
+      taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
+    }
+    if (e.key === STORAGE_KEY) {
+      events.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      updateTimeSinceLast();
+    }
+  });
+
   onBeforeUnmount(() => clearInterval(interval));
 });
 
