@@ -366,6 +366,24 @@ export function usePricing() {
   const hasRules = computed(() => priceRules.value.length > 0);
   const hasPurchases = computed(() => pricePurchases.value.length > 0);
 
+  // Current price source and rule info
+  const currentPriceSource = computed(() => {
+    const today = todayLocal();
+    const price = getApplicableUnitPriceCents(today);
+    return price !== null ? 'rule' : 'fallback';
+  });
+
+  const currentRule = computed(() => {
+    const today = todayLocal();
+    let matchedRule = null;
+    for (const r of priceRules.value) {
+      if (compareDateStr(r.effectiveFrom, today) <= 0) {
+        matchedRule = r;
+      } else break;
+    }
+    return matchedRule;
+  });
+
   const resetAll = () => {
     if (!confirm("Supprimer TOUTES les règles de prix et achats ? Cette action est irréversible.")) return;
     priceRules.value = [];
@@ -407,6 +425,8 @@ export function usePricing() {
     currentPriceFormatted,
     hasRules,
     hasPurchases,
+    currentPriceSource,
+    currentRule,
     addPriceRule,
     updatePriceRule,
     deletePriceRule,
