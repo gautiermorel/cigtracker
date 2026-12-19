@@ -58,10 +58,14 @@
         </div>
         <div class="flex justify-between">
           <span>{{ $t("totalSpent") || "Total spent" }}</span>
-          <strong>
-            {{ (totalCigs * (Number(price) || 0)).toFixed(2) }}€
-            <span class="text-amber-600 ml-1">+{{ (totalTaxedCigs * (Number(price) || 0)).toFixed(2) }}€</span>
-          </strong>
+          <strong>{{ (grandTotal.grandTotalCents / 100).toFixed(2) }}€</strong>
+        </div>
+        <div v-if="grandTotal.mode === 'fifo'" class="text-xs text-neutral-500 space-y-1 mt-2">
+          <div>{{ $t("pricing.defaultCost") || "Default Cost" }}: {{ (grandTotal.defaultCostCents / 100).toFixed(2) }}€</div>
+          <div>{{ $t("pricing.purchasesCost") || "Purchases Cost" }}: {{ (grandTotal.purchasesTotalCents / 100).toFixed(2) }}€</div>
+          <div>{{ $t("pricing.totalCigarettes") || "Total Cigarettes" }}: {{ grandTotal.totalCigarettes }}</div>
+          <div>{{ $t("pricing.coveredByPurchases") || "Covered by Purchases" }}: {{ grandTotal.coveredByPurchases }}</div>
+          <div>{{ $t("pricing.uncoveredCount") || "Uncovered" }}: {{ grandTotal.uncoveredCount }}</div>
         </div>
       </div>
       <p v-if="daysCoveredInfo" class="text-xs text-neutral-500">
@@ -84,6 +88,8 @@ import {
 } from "chart.js";
 import { MatrixController, MatrixElement } from "chartjs-chart-matrix";
 import "chartjs-adapter-date-fns";
+import { usePricing } from "../composables/usePricing.js";
+import { useI18n } from "vue-i18n";
 
 /** ---------- Time helpers (04:00 boundary, Europe/Brussels) ---------- */
 
@@ -259,7 +265,8 @@ const colorShortIntervalThreashold = ref(localStorage.getItem("colorShortInterva
 const colorMediumIntervalThreashold = ref(localStorage.getItem("colorMediumIntervalThreashold") || "#f97316");
 const colorLongIntervalThreashold = ref(localStorage.getItem("colorLongIntervalThreashold") || "#3b82f6");
 
-const price = ref(Number(localStorage.getItem("pricePerCig")) || 0.5); // Price per cigarette
+// Use new pricing system
+const { calculateGrandTotal, formatCurrency } = usePricing();
 
 const barChartRef = ref(null);
 const routineChartRef = ref(null);
@@ -619,7 +626,33 @@ const avgPerDayConsumedDays = computed(() => {
   return (totalCigs.value / consumedDaysGlobal.value).toFixed(1);
 });
 
-const totalSpent = computed(() => ((totalCigs.value + totalTaxedCigs.value) * (Number(price.value) || 0)).toFixed(2));
+// Use new pricing system for total spent
+const grandTotal = computed(() => {
+  try {
+    const regularEvents = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    const taxedEvents = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
+    return calculateGrandTotal(regularEvents, taxedEvents);
+  } catch (e) {
+    console.error("Error calculating grand total:", e);
+    return {
+      grandTotalCents: 0,
+      defaultCostCents: 0,
+      purchasesTotalCents: 0,
+      totalCigarettes: 0,
+      regularCount: 0,
+      taxedCount: 0,
+      totalPurchasedQuantity: 0,
+      mode: "additive",
+      breakdown: [],
+      purchasesBreakdown: [],
+      uncoveredCount: 0,
+      coveredByPurchases: 0,
+      uncoveredCostCents: 0,
+    };
+  }
+});
+
+const totalSpent = computed(() => ((grandTotal.value?.grandTotalCents || 0) / 100).toFixed(2));
 
 const daysCoveredInfo = computed(() => {
   if (!firstDayStart.value) return "";
@@ -655,13 +688,11 @@ function buildWindowOptions() {
 onMounted(() => {
   rawEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
   taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
-  price.value = Number(localStorage.getItem("pricePerCig")) || price.value;
 
   buildWindowOptions();
   renderChartsForWindow(windowOffset.value);
 
   window.addEventListener("storage", (e) => {
-    if (e.key === "pricePerCig") price.value = Number(e.newValue) || 0;
     if (e.key === STORAGE_KEY) {
       rawEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
       buildWindowOptions();
@@ -671,6 +702,7 @@ onMounted(() => {
       taxedEvents.value = JSON.parse(localStorage.getItem(STORAGE_KEY_TAXED)) || [];
       // Taxed events only affect totalSpent, so we don't need to re-render charts
     }
+    // Note: price changes are handled by the usePricing composable's watchers
   });
 });
 

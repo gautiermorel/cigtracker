@@ -19,21 +19,6 @@
       />
 
       <label
-        for="price"
-        class="block text-sm font-medium text-neutral-700 mt-4 mb-2"
-      >
-        {{ $t("pricePerCig") }}
-      </label>
-      <input
-        id="price"
-        type="number"
-        step="0.01"
-        min="0"
-        v-model="price"
-        class="w-full px-3 py-2 border border-neutral-300 rounded-md"
-      />
-
-      <label
         for="dailyGoal"
         class="block text-sm font-medium text-neutral-700 mt-4 mb-2"
       >
@@ -138,6 +123,14 @@
       </transition>
     </section>
 
+    <!-- Pricing Link -->
+    <section class="bg-white p-4 rounded-lg shadow mt-6">
+      <router-link to="/pricing" class="flex items-center justify-between text-blue-600 hover:bg-blue-50 rounded-md px-3 py-2 transition">
+        <span class="font-medium">{{ $t("pricing.title") }}</span>
+        <span class="text-sm text-neutral-500">›</span>
+      </router-link>
+    </section>
+
     <div class="text-sm text-neutral-500 mt-6">
       {{ $t("appVersion") }} : <strong>{{ version }}</strong>
     </div>
@@ -149,8 +142,7 @@ import { ref } from "vue";
 import { useAppVersion } from "../composables/useAppVersion.js";
 const { version } = useAppVersion({ checkInterval: 0 });
 
-const nicotine = ref(parseFloat(localStorage.getItem("nicotinePerCig")) || 4);
-const price = ref(parseFloat(localStorage.getItem("pricePerCig")) || 0.5);
+const nicotine = ref(parseFloat(localStorage.getItem("nicotinePerCig")) || 0.8);
 const dailyGoal = ref(parseInt(localStorage.getItem("dailyGoal")) || 10);
 const shortIntervalThreashold = ref(
   parseInt(localStorage.getItem("shortIntervalThreashold")) || 30
@@ -178,7 +170,6 @@ const saved = ref(false);
 
 const save = () => {
   localStorage.setItem("nicotinePerCig", nicotine.value);
-  localStorage.setItem("pricePerCig", price.value);
   localStorage.setItem("dailyGoal", dailyGoal.value);
   localStorage.setItem(
     "shortIntervalThreashold",

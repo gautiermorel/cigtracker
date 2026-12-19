@@ -28,7 +28,13 @@
             </div>
             <div class="text-sm text-neutral-700">
               {{ $t("cost") }} :
-              <strong>{{ ((entry.count + entry.taxedCount) * pricePerCig).toFixed(2) }} €</strong>
+              <strong>{{ getDayCost(entry.date) }}</strong>
+              <span v-if="getDayCostDetails(entry.date).coveredCount > 0" class="text-green-600 ml-2 text-xs">
+                ({{ getDayCostDetails(entry.date).coveredCount }} couvertes = {{ formatCurrency(getDayCostDetails(entry.date).coveredTotalCents) }})
+              </span>
+              <span v-if="getDayCostDetails(entry.date).uncoveredCount > 0" class="text-amber-600 ml-2 text-xs">
+                ({{ getDayCostDetails(entry.date).uncoveredCount }} au prix règle = {{ formatCurrency(getDayCostDetails(entry.date).totalCents) }})
+              </span>
             </div>
           </div>
           <div class="text-sm text-neutral-500">
@@ -64,6 +70,9 @@
                 <span v-else class="text-xs text-neutral-400">{{ '–' }}</span>
                 <span v-if="isNextDay(item.time)" class="text-xs text-blue-500">
                   → {{ getNextDate(entry.date) }}
+                </span>
+                <span class="text-xs ml-2" :class="getCigaretteCostClass(entry.date, item.realIndex, false)">
+                  {{ getCigaretteCostLabel(entry.date, item.realIndex, false) }}
                 </span>
               </div>
               <button
@@ -103,6 +112,9 @@
                 <span v-if="isNextDay(item.time)" class="text-xs text-blue-500">
                   → {{ getNextDate(entry.date) }}
                 </span>
+                <span class="text-xs ml-2" :class="getCigaretteCostClass(entry.date, item.realIndex, true)">
+                  {{ getCigaretteCostLabel(entry.date, item.realIndex, true) }}
+                </span>
               </div>
               <button
                 @click="removeTaxedSmoke(entry.date, item.realIndex)"
@@ -115,7 +127,7 @@
 
           <button
             @click="addSmoke(entry.date)"
-            class="text-sm text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-md transition"
+            class="text-sm text-blue-700 bg-blue-100 hover:bg-blue-200 border border-blue-300 px-4 py-2 rounded-md transition mt-2 w-full"
           >
             + {{ $t("addCigarette") }}
           </button>
@@ -137,12 +149,15 @@
 import { ref, reactive, computed, onMounted } from "vue";
 import { Trash2 } from "lucide-vue-next";
 import { DateTime } from "luxon";
+import { usePricing } from "../composables/usePricing.js";
 
 const STORAGE_KEY = "smokeEvents";
 const STORAGE_KEY_TAXED = "smokeEventsTaxed";
-const nicotinePerCig = parseFloat(localStorage.getItem("nicotinePerCig")) || 4;
-const pricePerCig = parseFloat(localStorage.getItem("pricePerCig")) || 0.5;
+const nicotinePerCig = parseFloat(localStorage.getItem("nicotinePerCig")) || 0.8;
 const goal = Number(localStorage.getItem("dailyGoal") || 15);
+
+// Use new pricing system
+const { calculateTotalCost, formatCurrency, calculateCigaretteCost, getPurchasesBreakdown } = usePricing();
 
 const events = ref([]);
 const taxedEvents = ref([]);
@@ -233,6 +248,22 @@ const sortAll = () => {
   }
 };
 
+// Compute combined position for each cigarette in a date (regular + taxed, sorted by timestamp)
+const cigarettePositions = computed(() => {
+  const positions = {};
+  for (const date in grouped) {
+    const regular = grouped[date] || [];
+    const taxed = taxedGrouped[date] || [];
+    const allTimestamps = [...regular, ...taxed].sort((a, b) => a - b);
+    
+    positions[date] = {};
+    for (let i = 0; i < allTimestamps.length; i++) {
+      positions[date][allTimestamps[i]] = i;
+    }
+  }
+  return positions;
+});
+
 const orderedHistory = computed(() => {
   return Object.entries(grouped)
     .map(([date, timestamps]) => ({
@@ -242,6 +273,136 @@ const orderedHistory = computed(() => {
     }))
     .sort((a, b) => new Date(b.date) - new Date(a.date));
 });
+
+// Forward FIFO per-day cost calculation: purchases cover cigarettes FROM their purchase date forward
+const dayCostsFIFO = computed(() => {
+  // Get purchases sorted by date (oldest first)
+  const purchases = getPurchasesBreakdown().sort((a, b) => 
+    new Date(a.purchasedAt) - new Date(b.purchasedAt)
+  );
+
+  // Track remaining quantity for each purchase
+  const purchaseQueue = purchases.map(p => ({
+    quantity: p.quantity,
+    unitPriceCents: p.unitPriceCents,
+    purchasedAt: p.purchasedAt
+  }));
+
+  // For each date in chronological order
+  const dates = Object.keys(grouped).sort();
+  const byDate = {};
+
+  for (const date of dates) {
+    const regularTimestamps = grouped[date] || [];
+    const taxedTimestamps = taxedGrouped[date] || [];
+    const allTimestamps = [...regularTimestamps, ...taxedTimestamps].sort((a, b) => a - b);
+
+    if (!byDate[date]) {
+      byDate[date] = { totalCents: 0, coveredTotalCents: 0, coveredCount: 0, uncoveredCount: 0, breakdown: [] };
+    }
+
+    // For each cigarette of this day (chronological order within the day)
+    for (const ts of allTimestamps) {
+      // Find the first purchase that:
+      // 1. Has remaining quantity
+      // 2. Was purchased ON OR BEFORE this cigarette's date (can cover forward)
+      let purchaseIdx = -1;
+      for (let i = 0; i < purchaseQueue.length; i++) {
+        if (purchaseQueue[i].quantity > 0 && purchaseQueue[i].purchasedAt <= date) {
+          purchaseIdx = i;
+          break;
+        }
+      }
+
+      if (purchaseIdx >= 0) {
+        // Covered by purchase (purchase date <= cigarette date)
+        const purchaseUnitPriceCents = purchaseQueue[purchaseIdx].unitPriceCents;
+        purchaseQueue[purchaseIdx].quantity--;
+        byDate[date].coveredCount++;
+        byDate[date].coveredTotalCents += purchaseUnitPriceCents;
+        byDate[date].breakdown.push({ ts, date, covered: true, unitPriceCents: purchaseUnitPriceCents, purchaseDate: purchaseQueue[purchaseIdx].purchasedAt });
+      } else {
+        // Not covered - use price rule for that day
+        const costInfo = calculateCigaretteCost(ts);
+        byDate[date].uncoveredCount++;
+        byDate[date].totalCents += costInfo.unitPriceCents;
+        byDate[date].breakdown.push({ 
+          ts, 
+          date, 
+          covered: false, 
+          unitPriceCents: costInfo.unitPriceCents,
+          source: costInfo.source,
+          ruleEffectiveFrom: costInfo.ruleEffectiveFrom
+        });
+      }
+    }
+  }
+
+  return byDate;
+});
+
+// Get cost for a specific day using FIFO (includes both covered by purchases and uncovered at rule price)
+const getDayCost = (date) => {
+  try {
+    const dayCost = dayCostsFIFO.value[date];
+    if (!dayCost) return "0,00 €";
+    const total = (dayCost.totalCents || 0) + (dayCost.coveredTotalCents || 0);
+    return formatCurrency(total);
+  } catch (e) {
+    console.error("Error calculating day cost:", e);
+    return "0,00 €";
+  }
+};
+
+// Get day cost details for display (covered/uncovered breakdown)
+const getDayCostDetails = (date) => {
+  return dayCostsFIFO.value[date] || { coveredCount: 0, uncoveredCount: 0, totalCents: 0, breakdown: [] };
+};
+
+// Get cost detail for a cigarette by its position in the combined sorted list for a date
+const getCigaretteCostDetail = (date, position) => {
+  const dayCost = dayCostsFIFO.value[date];
+  if (!dayCost || !dayCost.breakdown.length) return null;
+  
+  const allTimestamps = [...(grouped[date] || []), ...(taxedGrouped[date] || [])].sort((a, b) => a - b);
+  if (position >= allTimestamps.length) return null;
+  
+  const targetTs = allTimestamps[position];
+  return dayCost.breakdown.find(b => b.ts === targetTs) || null;
+};
+
+// Get cost label for a cigarette (by realIndex in grouped/taxedGrouped)
+const getCigaretteCostLabel = (date, realIndex, isTaxed) => {
+  const ts = isTaxed ? taxedGrouped[date]?.[realIndex] : grouped[date]?.[realIndex];
+  if (!ts) return '';
+  
+  const position = cigarettePositions.value[date]?.[ts];
+  if (position === undefined) return '';
+  
+  const detail = getCigaretteCostDetail(date, position);
+  if (!detail) return '';
+  
+  if (detail.covered) {
+    // Show purchase price even for covered cigarettes
+    return `📦 achat ${detail.purchaseDate} (${formatCurrency(detail.unitPriceCents)})`;
+  } else {
+    return `💰 ${formatCurrency(detail.unitPriceCents)}`;
+  }
+};
+
+// Get cost class for a cigarette
+const getCigaretteCostClass = (date, realIndex, isTaxed) => {
+  const ts = isTaxed ? taxedGrouped[date]?.[realIndex] : grouped[date]?.[realIndex];
+  if (!ts) return 'text-neutral-400';
+  
+  const position = cigarettePositions.value[date]?.[ts];
+  if (position === undefined) return 'text-neutral-400';
+  
+  const detail = getCigaretteCostDetail(date, position);
+  if (!detail) return 'text-neutral-400';
+  
+  return detail.covered ? 'text-green-600' : 'text-amber-600';
+};
 
 const diff = (index) => {
   const todayCount = orderedHistory.value[index]?.count ?? 0;
