@@ -459,6 +459,7 @@ const { t } = useI18n();
 const {
   rules,
   purchases,
+  hasRules,
   hasPurchases,
   currentPriceFormatted,
   currentPriceSource,
