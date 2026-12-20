@@ -135,36 +135,6 @@
       </p>
     </section>
 
-    <!-- Total Cost Summary -->
-    <section
-      v-if="hasRules || hasPurchases"
-      class="bg-white p-4 rounded-lg shadow"
-    >
-      <h3 class="text-lg font-medium text-neutral-800 mb-3">
-        {{ $t("pricing.totalCost") }}
-      </h3>
-      <div class="space-y-2 text-sm">
-        <div class="flex justify-between">
-          <span>{{ $t("pricing.defaultCost") }}</span>
-          <strong>{{ formatCurrency(grandTotal.defaultCostCents) }}</strong>
-        </div>
-        <div class="flex justify-between">
-          <span>{{ $t("pricing.purchasesCost") }}</span>
-          <strong>{{ formatCurrency(grandTotal.purchasesTotalCents) }}</strong>
-        </div>
-        <div class="flex justify-between border-t pt-2">
-          <span>{{ $t("pricing.totalCost") }}</span>
-          <strong class="text-lg">{{ formatCurrency(grandTotal.grandTotalCents) }}</strong>
-        </div>
-        <div v-if="mode === 'fifo'" class="text-xs text-neutral-500 space-y-1">
-          <div>{{ $t("pricing.totalCigarettes") }}: {{ grandTotal.totalCigarettes }}</div>
-          <div>{{ $t("pricing.coveredByPurchases") }}: {{ grandTotal.coveredByPurchases }}</div>
-          <div>{{ $t("pricing.uncoveredCount") }}: {{ grandTotal.uncoveredCount }}</div>
-          <div>{{ $t("pricing.uncoveredCost") }}: {{ formatCurrency(grandTotal.uncoveredCostCents) }}</div>
-        </div>
-      </div>
-    </section>
-
     <!-- General Settings -->
     <section class="bg-white p-4 rounded-lg shadow mt-6 space-y-4">
       <label
@@ -489,11 +459,7 @@ const { t } = useI18n();
 const {
   rules,
   purchases,
-  mode,
-  hasRules,
   hasPurchases,
-  currentPriceCents,
-  currentPriceEuros,
   currentPriceFormatted,
   currentPriceSource,
   currentRule,
@@ -504,12 +470,9 @@ const {
   addPurchase,
   updatePurchase,
   deletePurchase,
-  resetAll,
   exportData,
   importData,
-  calculateGrandTotal,
   todayLocal,
-  formatLocalDate,
 } = usePricing();
 
 // Pricing modals
@@ -526,13 +489,6 @@ const purchaseForm = ref({
   comment: "",
 });
 const importJson = ref("");
-
-// Computed
-const grandTotal = computed(() => {
-  const regularEvents = JSON.parse(localStorage.getItem("smokeEvents")) || [];
-  const taxedEvents = JSON.parse(localStorage.getItem("smokeEventsTaxed")) || [];
-  return calculateGrandTotal(regularEvents, taxedEvents);
-});
 
 // Date formatting
 const formatDate = (dateStr) => {
