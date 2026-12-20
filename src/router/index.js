@@ -5,7 +5,6 @@ import Profile from '../views/Profile.vue';
 import Stats from '../views/Stats.vue';
 import Settings from '../views/Settings.vue';
 import Share from "../views/Share.vue";
-import Pricing from "../views/Pricing.vue";
 
 const routes = [
   {
@@ -44,12 +43,7 @@ const routes = [
     component: Share,
     meta: { key: 'share' }
   },
-  {
-    path: '/pricing',
-    name: 'Pricing',
-    component: Pricing,
-    meta: { key: 'pricing' }
-  }
+
 ];
 
 export default createRouter({
