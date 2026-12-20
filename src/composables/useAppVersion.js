@@ -1,50 +1,32 @@
-import { ref, onMounted, watch } from "vue";
-import { useRoute } from "vue-router";
+import { ref } from "vue";
+import { useRegisterSW } from "virtual:pwa-register/vue";
 
-export function useAppVersion (options = { checkInterval: 0 }) {
-  const currentVersion = ref("unknown");
-  const updateAvailable = ref(false);
-  const route = useRoute();
+export function useAppVersion() {
+  const version = ref(null);
 
-  const checkVersion = async () => {
-    try {
-      const res = await fetch("/version.json", { cache: "no-store" });
-      const { version: latestVersion } = await res.json();
-      const storedVersion = localStorage.getItem("appVersion");
+  const { needRefresh, updateServiceWorker } = useRegisterSW();
 
-      currentVersion.value = latestVersion;
+  // Le Service Worker signale qu une nouvelle version est prete a etre installee.
+  const updateAvailable = needRefresh;
 
-      if (storedVersion && storedVersion !== latestVersion) {
-        updateAvailable.value = true;
-      } else {
-        localStorage.setItem("appVersion", latestVersion);
-      }
-    } catch (e) {
-      console.error("Version check failed", e);
-    }
+  // Numero de version affiche (a titre informatif uniquement, best-effort).
+  fetch("/version.json", { cache: "no-store" })
+    .then((res) => res.json())
+    .then(({ version: latestVersion }) => {
+      version.value = latestVersion;
+    })
+    .catch(() => {
+      // version.json est optionnel ; la version reste inconnue.
+    });
+
+  const reloadApp = async () => {
+    // Demande au Service Worker en attente de passer l etape "waiting" et de
+    // s activer. Une fois actif, il recharge la page avec les nouveaux assets.
+    await updateServiceWorker();
   };
-
-  const reloadApp = () => {
-    localStorage.setItem("appVersion", currentVersion.value);
-    const url = new URL(window.location.href);
-    url.searchParams.set("_", Date.now());
-    window.location.href = url.toString();
-  };
-
-
-  onMounted(() => {
-    checkVersion();
-    if (options.checkInterval > 0) {
-      setInterval(checkVersion, options.checkInterval);
-    }
-  });
-
-  watch(() => route.fullPath, () => {
-    checkVersion();
-  });
 
   return {
-    version: currentVersion,
+    version,
     updateAvailable,
     reloadApp,
   };
