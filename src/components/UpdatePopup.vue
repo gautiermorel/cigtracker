@@ -77,6 +77,10 @@ defineProps({
 });
 
 const themeColor = localStorage.getItem("themeColor") || "#ef4444";
+
+const onRefresh = () => {
+  window.location.reload();
+};
 </script>
 
 <style scoped>

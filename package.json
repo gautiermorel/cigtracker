@@ -1,6 +1,6 @@
 {
   "name": "cigtracker",
-  "version": "1.0.93",
+  "version": "1.0.94",
   "type": "module",
   "description": "An app to track cigarette consumption",
   "scripts": {
