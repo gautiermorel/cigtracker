@@ -11,7 +11,10 @@ const STORAGE_KEYS = {
   LEGACY_PRICE: "pricePerCig",
 };
 
-const CURRENT_SCHEMA_VERSION = 1;
+const CURRENT_SCHEMA_VERSION = 2;
+
+// Default pack size used when migrating legacy data (pre-packs)
+const DEFAULT_PACK_SIZE = 20;
 
 // ============================================================================
 // Helpers
@@ -76,6 +79,44 @@ const migrate = () => {
 
     localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify([]));
     localStorage.setItem(STORAGE_KEYS.CALCULATION_MODE, "additive");
+    localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, "1");
+  }
+
+  if (version === 1) {
+    // v1 → v2: introduce pack-based pricing.
+    // Legacy rules stored a per-cigarette unitPriceCents; derive a pack price
+    // from the default pack size so the per-cigarette cost stays identical.
+    const rules = safeParse(STORAGE_KEYS.RULES, []);
+    const migratedRules = rules.map((r) => {
+      const packSize = r.packSize || DEFAULT_PACK_SIZE;
+      return {
+        ...r,
+        packSize,
+        packPriceCents: r.packPriceCents ?? Math.round(r.unitPriceCents * packSize),
+      };
+    });
+    localStorage.setItem(STORAGE_KEYS.RULES, JSON.stringify(migratedRules));
+
+    // Legacy purchases stored a cigarette count (quantity) and a per-cigarette
+    // price (unitPriceCents); derive pack count / pack price from them.
+    const purchases = safeParse(STORAGE_KEYS.PURCHASES, []);
+    const migratedPurchases = purchases.map((p) => {
+      const packSize = p.packSize || DEFAULT_PACK_SIZE;
+      const packPriceCents =
+        p.packPriceCents ?? Math.round(p.unitPriceCents * packSize);
+      const packCount = p.packCount ?? Math.max(1, Math.round(p.quantity / packSize));
+      const quantity = packCount * packSize;
+      const unitPriceCents = Math.round(packPriceCents / packSize);
+      return {
+        ...p,
+        packSize,
+        packCount,
+        packPriceCents,
+        quantity,
+        unitPriceCents,
+      };
+    });
+    localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(migratedPurchases));
     localStorage.setItem(STORAGE_KEYS.SCHEMA_VERSION, String(CURRENT_SCHEMA_VERSION));
   }
 };
@@ -112,10 +153,20 @@ const savePurchases = () => {
 // ============================================================================
 // Price Rules CRUD
 // ============================================================================
-const addPriceRule = (unitPriceCents, effectiveFrom, note = "") => {
+// Compute the per-cigarette unit price (cents) from a pack price / pack size
+const unitPriceFromPack = (packSize, packPriceCents) =>
+  Math.max(1, Math.floor(packSize)) > 0
+    ? Math.round(packPriceCents / Math.max(1, Math.floor(packSize)))
+    : 0;
+
+const addPriceRule = (packSize, packPriceCents, effectiveFrom, note = "") => {
+  const size = Math.max(1, Math.floor(packSize));
+  const priceCents = Math.round(packPriceCents);
   const rule = {
     id: generateId(),
-    unitPriceCents: Math.round(unitPriceCents),
+    packSize: size,
+    packPriceCents: priceCents,
+    unitPriceCents: unitPriceFromPack(size, priceCents),
     effectiveFrom,
     note,
   };
@@ -128,7 +179,22 @@ const addPriceRule = (unitPriceCents, effectiveFrom, note = "") => {
 const updatePriceRule = (id, updates) => {
   const idx = priceRules.value.findIndex((r) => r.id === id);
   if (idx === -1) return false;
-  priceRules.value[idx] = { ...priceRules.value[idx], ...updates };
+  const existing = priceRules.value[idx];
+  const size =
+    updates.packSize !== undefined
+      ? Math.max(1, Math.floor(updates.packSize))
+      : existing.packSize;
+  const priceCents =
+    updates.packPriceCents !== undefined
+      ? Math.round(updates.packPriceCents)
+      : existing.packPriceCents;
+  priceRules.value[idx] = {
+    ...existing,
+    ...updates,
+    packSize: size,
+    packPriceCents: priceCents,
+    unitPriceCents: unitPriceFromPack(size, priceCents),
+  };
   priceRules.value.sort((a, b) => compareDateStr(a.effectiveFrom, b.effectiveFrom));
   saveRules();
   return true;
@@ -145,12 +211,24 @@ const deletePriceRule = (id) => {
 // ============================================================================
 // Purchases CRUD
 // ============================================================================
-const addPurchase = (purchasedAt, quantity, unitPriceCents, comment = "") => {
+const addPurchase = (
+  purchasedAt,
+  packSize,
+  packCount,
+  packPriceCents,
+  comment = ""
+) => {
+  const size = Math.max(1, Math.floor(packSize));
+  const count = Math.max(1, Math.floor(packCount));
+  const priceCents = Math.round(packPriceCents);
   const purchase = {
     id: generateId(),
     purchasedAt,
-    quantity: Math.max(1, Math.floor(quantity)),
-    unitPriceCents: Math.round(unitPriceCents),
+    packSize: size,
+    packCount: count,
+    packPriceCents: priceCents,
+    quantity: count * size,
+    unitPriceCents: unitPriceFromPack(size, priceCents),
     comment,
   };
   pricePurchases.value.push(purchase);
@@ -162,7 +240,28 @@ const addPurchase = (purchasedAt, quantity, unitPriceCents, comment = "") => {
 const updatePurchase = (id, updates) => {
   const idx = pricePurchases.value.findIndex((p) => p.id === id);
   if (idx === -1) return false;
-  pricePurchases.value[idx] = { ...pricePurchases.value[idx], ...updates };
+  const existing = pricePurchases.value[idx];
+  const size =
+    updates.packSize !== undefined
+      ? Math.max(1, Math.floor(updates.packSize))
+      : existing.packSize;
+  const count =
+    updates.packCount !== undefined
+      ? Math.max(1, Math.floor(updates.packCount))
+      : existing.packCount;
+  const priceCents =
+    updates.packPriceCents !== undefined
+      ? Math.round(updates.packPriceCents)
+      : existing.packPriceCents;
+  pricePurchases.value[idx] = {
+    ...existing,
+    ...updates,
+    packSize: size,
+    packCount: count,
+    packPriceCents: priceCents,
+    quantity: count * size,
+    unitPriceCents: unitPriceFromPack(size, priceCents),
+  };
   pricePurchases.value.sort((a, b) => compareDateStr(a.purchasedAt, b.purchasedAt));
   savePurchases();
   return true;

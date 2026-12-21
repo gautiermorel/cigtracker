@@ -9,7 +9,7 @@
       </h3>
       <div class="flex items-center gap-4">
         <div class="text-3xl font-bold text-neutral-900">
-          {{ currentPriceFormatted }}
+          {{ currentRule ? formatCurrency(currentRule.packPriceCents) : currentPriceFormatted }}
         </div>
         <div class="text-sm text-neutral-500">
           <span v-if="currentPriceSource === 'rule'"
@@ -21,11 +21,9 @@
         </div>
       </div>
       <p v-if="currentRule" class="text-xs text-neutral-500 mt-1">
-        {{ $t("pricing.effectiveSince") }} {{ formatDate(currentRule.effectiveFrom) }}<span
-          v-if="currentRule.note"
-          class="ml-2"
-        >— {{ currentRule.note }}</span
-        >
+        {{ $t("pricing.effectiveSince") }} {{ formatDate(currentRule.effectiveFrom) }}
+        <span v-if="currentRule.packSize" class="ml-2">• {{ $t("pricing.packSizeLabel", { size: currentRule.packSize }) }}</span>
+        <span v-if="currentRule.note" class="ml-2">— {{ currentRule.note }}</span>
       </p>
       <p v-else-if="hasRules" class="text-xs text-amber-600 mt-1">
         {{ $t("pricing.noRuleForToday") }}
@@ -57,10 +55,12 @@
         >
           <div>
             <div class="font-medium text-neutral-900">
-              {{ formatCurrency(rule.unitPriceCents) }} / cig
+              {{ formatCurrency(rule.packPriceCents) }}{{ $t("pricing.perPack") }}
+              <span class="text-xs text-neutral-500 font-normal ml-1">({{ formatCurrency(rule.unitPriceCents) }}{{ $t("pricing.perCigarette") }})</span>
             </div>
             <div class="text-xs text-neutral-500">
               {{ $t("pricing.effectiveFrom") }} {{ formatDate(rule.effectiveFrom) }}
+              <span v-if="rule.packSize" class="ml-2">• {{ $t("pricing.packSizeLabel", { size: rule.packSize }) }}</span>
               <span v-if="rule.note" class="ml-2">— {{ rule.note }}</span>
             </div>
           </div>
@@ -106,9 +106,8 @@
           class="flex items-center justify-between p-3 border border-neutral-200 rounded-lg"
         >
           <div>
-            <div class="font-medium text-neutral-900">
-              {{ purchase.quantity }} cigs × {{ formatCurrency(purchase.unitPriceCents) }} = {{ formatCurrency(purchase.quantity * purchase.unitPriceCents) }}
-            </div>
+            <div class="font-medium text-neutral-900">{{ $t("pricing.packCountLabel", { count: purchase.packCount, size: purchase.packSize }) }} × {{ formatCurrency(purchase.packPriceCents) }} = {{ formatCurrency(purchase.packCount * purchase.packPriceCents) }}</div>
+            <div class="text-xs text-neutral-500 font-normal">{{ $t("pricing.totalCigarettes", { count: purchase.quantity }) }}</div>
             <div class="text-xs text-neutral-500">
               {{ $t("pricing.purchasedAt") }} {{ formatDate(purchase.purchasedAt) }}
               <span v-if="purchase.comment" class="ml-2">— {{ purchase.comment }}</span>
@@ -273,16 +272,43 @@
           </h3>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
-              {{ $t("pricing.pricePerCigarette") }}
+              {{ $t("pricing.packSize") }}
+            </label>
+            <select
+              v-model="ruleForm.packSize"
+              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+            >
+              <option value="20">{{ $t("pricing.packSizeLabel", { size: 20 }) }}</option>
+              <option value="25">{{ $t("pricing.packSizeLabel", { size: 25 }) }}</option>
+              <option value="30">{{ $t("pricing.packSizeLabel", { size: 30 }) }}</option>
+              <option value="custom">{{ $t("pricing.customPackSize") }}</option>
+            </select>
+          </div>
+          <div v-if="ruleForm.packSize === 'custom'">
+            <label class="block text-sm font-medium text-neutral-700 mb-1">
+              {{ $t("pricing.packSize") }}
+            </label>
+            <input
+              type="number"
+              min="1"
+              v-model.number="ruleForm.customPackSize"
+              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+              placeholder="20"
+            />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">
+              {{ $t("pricing.pricePerPack") }}
             </label>
             <input
               type="number"
               step="0.01"
               min="0"
-              v-model="ruleForm.price"
+              v-model="ruleForm.packPrice"
               class="w-full px-3 py-2 border border-neutral-300 rounded-md"
             />
           </div>
+          <p v-if="ruleUnitPriceHint" class="text-xs text-neutral-500">{{ ruleUnitPriceHint }}</p>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
               {{ $t("pricing.effectiveFrom") }}
@@ -344,27 +370,60 @@
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
-              {{ $t("pricing.quantity") }}
+              {{ $t("pricing.packSize") }}
+            </label>
+            <select
+              v-model="purchaseForm.packSize"
+              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+            >
+              <option value="20">{{ $t("pricing.packSizeLabel", { size: 20 }) }}</option>
+              <option value="25">{{ $t("pricing.packSizeLabel", { size: 25 }) }}</option>
+              <option value="30">{{ $t("pricing.packSizeLabel", { size: 30 }) }}</option>
+              <option value="custom">{{ $t("pricing.customPackSize") }}</option>
+            </select>
+          </div>
+          <div v-if="purchaseForm.packSize === 'custom'">
+            <label class="block text-sm font-medium text-neutral-700 mb-1">
+              {{ $t("pricing.packSize") }}
             </label>
             <input
               type="number"
               min="1"
-              v-model.number="purchaseForm.quantity"
+              v-model.number="purchaseForm.customPackSize"
+              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+              placeholder="20"
+            />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-neutral-700 mb-1">
+              {{ $t("pricing.packCount") }}
+            </label>
+            <input
+              type="number"
+              min="1"
+              v-model.number="purchaseForm.packCount"
               class="w-full px-3 py-2 border border-neutral-300 rounded-md"
             />
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
-              {{ $t("pricing.purchasePrice") }}
+              {{ $t("pricing.pricePerPack") }}
             </label>
             <input
               type="number"
               step="0.01"
               min="0"
-              v-model="purchaseForm.unitPrice"
+              v-model="purchaseForm.packPrice"
               class="w-full px-3 py-2 border border-neutral-300 rounded-md"
             />
           </div>
+          <p
+            v-if="purchaseTotals?.totalCents"
+            class="text-xs text-neutral-500"
+          >
+            {{ $t("pricing.totalCigarettes", { count: purchaseTotals.cigarettes }) }} ·
+            {{ formatCurrency(purchaseTotals.totalCents) }}
+          </p>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">
               {{ $t("pricing.comment") }}
@@ -482,14 +541,41 @@ const showPurchaseModal = ref(false);
 const showExportImport = ref(false);
 const editingRule = ref(null);
 const editingPurchase = ref(null);
-const ruleForm = ref({ price: "", effectiveFrom: "", note: "" });
-const purchaseForm = ref({
-  purchasedAt: "",
-  quantity: 20,
-  unitPrice: "",
-  comment: "",
-});
+const ruleForm = ref({ packSize: "20", customPackSize: "", packPrice: "", effectiveFrom: "", note: "" });
+const purchaseForm = ref({ purchasedAt: todayLocal(), packSize: "20", customPackSize: "", packCount: 1, packPrice: "", comment: "" });
 const importJson = ref("");
+
+// Effective pack size (handles the "custom" option)
+const effectivePackSize = computed(() => {
+  const size = purchaseForm.value.packSize;
+  return size === "custom"
+    ? Math.max(1, Math.floor(Number(purchaseForm.value.customPackSize) || 20))
+    : Math.max(1, Math.floor(Number(size) || 20));
+});
+
+// Rule hint: price per pack → price per cigarette
+const ruleUnitPriceHint = computed(() => {
+  const size =
+    ruleForm.value.packSize === "custom"
+      ? Number(ruleForm.value.customPackSize) || 20
+      : Number(ruleForm.value.packSize) || 20;
+  const price = parseFloat(ruleForm.value.packPrice) || 0;
+  if (!price) return "";
+  const unitPrice = price / size;
+  return t("pricing.unitPriceHint", {
+    packPrice: formatCurrency(Math.round(price * 100)),
+    unitPrice: formatCurrency(Math.round(unitPrice * 100)),
+  });
+});
+
+// Purchase totals from pack count × price per pack
+const purchaseTotals = computed(() => {
+  const size = effectivePackSize.value;
+  const count = Math.max(1, Math.floor(Number(purchaseForm.value.packCount) || 1));
+  const price = parseFloat(purchaseForm.value.packPrice) || 0;
+  const totalCents = count * Math.round(price * 100);
+  return { cigarettes: size * count, totalCents };
+});
 
 // Date formatting
 const formatDate = (dateStr) => {
@@ -500,40 +586,43 @@ const formatDate = (dateStr) => {
 // Rule Modal
 const openRuleModal = (rule) => {
   editingRule.value = rule;
-  if (rule) {
-    ruleForm.value = {
-      price: (rule.unitPriceCents / 100).toFixed(2),
-      effectiveFrom: rule.effectiveFrom,
-      note: rule.note || "",
-    };
-  } else {
-    ruleForm.value = {
-      price: "",
-      effectiveFrom: todayLocal(),
-      note: "",
-    };
-  }
+  const packSize = rule ? String(rule.packSize || 20) : "20";
+  ruleForm.value = {
+    packSize,
+    customPackSize:
+      rule && rule.packSize && ![20, 25, 30].includes(rule.packSize)
+        ? String(rule.packSize)
+        : "",
+    packPrice: rule ? (rule.packPriceCents / 100).toFixed(2) : "",
+    effectiveFrom: rule ? rule.effectiveFrom : todayLocal(),
+    note: rule ? rule.note || "" : "",
+  };
   showRuleModal.value = true;
 };
 
 const closeRuleModal = () => {
   showRuleModal.value = false;
   editingRule.value = null;
-  ruleForm.value = { price: "", effectiveFrom: "", note: "" };
+  ruleForm.value = { packSize: "20", customPackSize: "", packPrice: "", effectiveFrom: "", note: "" };
 };
 
 const saveRule = () => {
-  const priceCents = Math.round(parseFloat(ruleForm.value.price) * 100);
-  if (isNaN(priceCents) || priceCents < 0) return;
+  const size =
+    ruleForm.value.packSize === "custom"
+      ? Math.max(1, Math.floor(Number(ruleForm.value.customPackSize) || 20))
+      : Math.max(1, Math.floor(Number(ruleForm.value.packSize) || 20));
+  const packPriceCents = Math.round(parseFloat(ruleForm.value.packPrice) * 100);
+  if (isNaN(packPriceCents) || packPriceCents < 0) return;
 
   if (editingRule.value) {
     updatePriceRule(editingRule.value.id, {
-      unitPriceCents: priceCents,
+      packSize: size,
+      packPriceCents,
       effectiveFrom: ruleForm.value.effectiveFrom,
       note: ruleForm.value.note,
     });
   } else {
-    addPriceRule(priceCents, ruleForm.value.effectiveFrom, ruleForm.value.note);
+    addPriceRule(size, packPriceCents, ruleForm.value.effectiveFrom, ruleForm.value.note);
   }
   closeRuleModal();
 };
@@ -541,52 +630,50 @@ const saveRule = () => {
 // Purchase Modal
 const openPurchaseModal = (purchase) => {
   editingPurchase.value = purchase;
-  if (purchase) {
-    purchaseForm.value = {
-      purchasedAt: purchase.purchasedAt,
-      quantity: purchase.quantity,
-      unitPrice: (purchase.unitPriceCents / 100).toFixed(2),
-      comment: purchase.comment || "",
-    };
-  } else {
-    purchaseForm.value = {
-      purchasedAt: todayLocal(),
-      quantity: 20,
-      unitPrice: "",
-      comment: "",
-    };
-  }
+  const packSize = purchase ? String(purchase.packSize || 20) : "20";
+  purchaseForm.value = {
+    purchasedAt: purchase ? purchase.purchasedAt : todayLocal(),
+    packSize,
+    customPackSize:
+      purchase && purchase.packSize && ![20, 25, 30].includes(purchase.packSize)
+        ? String(purchase.packSize)
+        : "",
+    packCount: purchase ? purchase.packCount || 1 : 1,
+    packPrice: purchase ? (purchase.packPriceCents / 100).toFixed(2) : "",
+    comment: purchase ? purchase.comment || "" : "",
+  };
   showPurchaseModal.value = true;
 };
 
 const closePurchaseModal = () => {
   showPurchaseModal.value = false;
   editingPurchase.value = null;
-  purchaseForm.value = {
-    purchasedAt: "",
-    quantity: 20,
-    unitPrice: "",
-    comment: "",
-  };
+  purchaseForm.value = { purchasedAt: todayLocal(), packSize: "20", customPackSize: "", packCount: 1, packPrice: "", comment: "" };
 };
 
 const savePurchase = () => {
-  const unitPriceCents = Math.round(parseFloat(purchaseForm.value.unitPrice) * 100);
-  const quantity = Math.max(1, Math.floor(purchaseForm.value.quantity));
-  if (isNaN(unitPriceCents) || unitPriceCents < 0) return;
+  const size =
+    purchaseForm.value.packSize === "custom"
+      ? Math.max(1, Math.floor(Number(purchaseForm.value.customPackSize) || 20))
+      : Math.max(1, Math.floor(Number(purchaseForm.value.packSize) || 20));
+  const count = Math.max(1, Math.floor(Number(purchaseForm.value.packCount) || 1));
+  const packPriceCents = Math.round(parseFloat(purchaseForm.value.packPrice) * 100);
+  if (isNaN(packPriceCents) || packPriceCents < 0) return;
 
   if (editingPurchase.value) {
     updatePurchase(editingPurchase.value.id, {
       purchasedAt: purchaseForm.value.purchasedAt,
-      quantity,
-      unitPriceCents,
+      packSize: size,
+      packCount: count,
+      packPriceCents,
       comment: purchaseForm.value.comment,
     });
   } else {
     addPurchase(
       purchaseForm.value.purchasedAt,
-      quantity,
-      unitPriceCents,
+      size,
+      count,
+      packPriceCents,
       purchaseForm.value.comment
     );
   }
