@@ -3,6 +3,7 @@ import { createI18n } from "vue-i18n";
 const messages = {
   en: {
     home: "Home",
+    cancel: "Cancel",
     stats: "Statistics",
     routine: "Routine",
     last7days: "Last 7 days",
@@ -99,6 +100,7 @@ const messages = {
   },
   fr: {
     home: "Accueil",
+    cancel: "Annuler",
     stats: "Statistiques",
     routine: "Routine",
     last7days: "7 derniers jours",

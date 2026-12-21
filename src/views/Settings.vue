@@ -309,14 +309,14 @@
             />
           </div>
           <p v-if="ruleUnitPriceHint" class="text-xs text-neutral-500">{{ ruleUnitPriceHint }}</p>
-          <div>
+          <div class="overflow-hidden min-w-0">
             <label class="block text-sm font-medium text-neutral-700 mb-1">
               {{ $t("pricing.effectiveFrom") }}
             </label>
             <input
               type="date"
               v-model="ruleForm.effectiveFrom"
-              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+              class="block w-full max-w-full min-w-0 px-3 py-2 border border-neutral-300 rounded-md"
             />
           </div>
           <div>
@@ -358,14 +358,14 @@
           <h3 class="text-lg font-semibold">
             {{ editingPurchase ? $t("pricing.editPurchase") : $t("pricing.addPurchase") }}
           </h3>
-          <div>
+          <div class="overflow-hidden min-w-0">
             <label class="block text-sm font-medium text-neutral-700 mb-1">
               {{ $t("pricing.purchasedAt") }}
             </label>
             <input
               type="date"
               v-model="purchaseForm.purchasedAt"
-              class="w-full px-3 py-2 border border-neutral-300 rounded-md"
+              class="block w-full max-w-full min-w-0 px-3 py-2 border border-neutral-300 rounded-md"
             />
           </div>
           <div>

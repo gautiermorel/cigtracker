@@ -135,9 +135,9 @@
             <input type="number" step="0.01" min="0" v-model="ruleForm.packPrice" class="w-full px-3 py-2 border border-neutral-300 rounded-md" />
           </div>
           <p v-if="ruleUnitPriceHint" class="text-xs text-neutral-500">{{ ruleUnitPriceHint }}</p>
-          <div>
+          <div class="overflow-hidden min-w-0">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ $t("pricing.effectiveFrom") }}</label>
-            <input type="date" v-model="ruleForm.effectiveFrom" class="w-full px-3 py-2 border border-neutral-300 rounded-md" />
+            <input type="date" v-model="ruleForm.effectiveFrom" class="block w-full max-w-full min-w-0 px-3 py-2 border border-neutral-300 rounded-md" />
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ $t("pricing.note") }}</label>
@@ -156,9 +156,9 @@
       <div v-if="showPurchaseModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
         <div class="bg-white rounded-xl p-6 w-full max-w-md space-y-4">
           <h3 class="text-lg font-semibold">{{ editingPurchase ? $t("pricing.editPurchase") : $t("pricing.addPurchase") }}</h3>
-          <div>
+          <div class="overflow-hidden min-w-0">
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ $t("pricing.purchasedAt") }}</label>
-            <input type="date" v-model="purchaseForm.purchasedAt" class="w-full px-3 py-2 border border-neutral-300 rounded-md" />
+            <input type="date" v-model="purchaseForm.purchasedAt" class="block w-full max-w-full min-w-0 px-3 py-2 border border-neutral-300 rounded-md" />
           </div>
           <div>
             <label class="block text-sm font-medium text-neutral-700 mb-1">{{ $t("pricing.packSize") }}</label>
